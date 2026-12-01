@@ -529,22 +529,11 @@ struct AIChatView: View {
     /// (file was deleted, the session was pruned, or iCloud hasn't synced yet).
     @State var missingMinisFileName: String?
 
-    var body: some View {
-        // [T-ios-chat-body-stack-erase] Type-erase the page's content before
-        // the ~80-modifier chain below. Most of those modifiers (.sheet,
-        // .onChange, .onReceive, .alert, ...) return an opaque `some View`
-        // from SwiftUI, whose size this module only learns at run time, so
-        // each step's result lives in its own dynamically sized stack buffer
-        // until body returns - and every one of those buffers held a full copy
-        // of this ZStack (message list, input bar, overlays). The 1.15 build
-        // has 98 such buffers in body alone; the 2026-10-02 13:34 crash was the
-        // 1MB main-thread stack running out while this body was first
-        // evaluated during a push (stack-guard SIGSEGV, 187 frames, ~80KB of
-        // static frames - the rest was these copies). Behind AnyView each step
-        // carries one pointer plus its own modifier instead. The content type
-        // never changes, so AnyView keeps a stable identity and the subtree's
-        // state is preserved.
-        AnyView(ZStack {
+    // [T-ci-split-body] Extracted from body to keep the type-checker from
+    // solving the entire 200-line ZStack as one expression (Xcode 26 Release
+    // timed out). Semantics identical: body wraps this in AnyView again.
+    private var pageContent: some View {
+        ZStack {
             // Messages — floating tool preview overlaid at bottom
             // [T-error-banner-under-navbar] The error banner and transient
             // notice used to sit in a top inset HERE, inside the content that
@@ -751,7 +740,25 @@ struct AIChatView: View {
 
             // Full-screen kernel boot overlay
             kernelBootOverlay
-        })
+        }
+    }
+
+    var body: some View {
+        // [T-ios-chat-body-stack-erase] Type-erase the page's content before
+        // the ~80-modifier chain below. Most of those modifiers (.sheet,
+        // .onChange, .onReceive, .alert, ...) return an opaque `some View`
+        // from SwiftUI, whose size this module only learns at run time, so
+        // each step's result lives in its own dynamically sized stack buffer
+        // until body returns - and every one of those buffers held a full copy
+        // of this ZStack (message list, input bar, overlays). The 1.15 build
+        // has 98 such buffers in body alone; the 2026-10-02 13:34 crash was the
+        // 1MB main-thread stack running out while this body was first
+        // evaluated during a push (stack-guard SIGSEGV, 187 frames, ~80KB of
+        // static frames - the rest was these copies). Behind AnyView each step
+        // carries one pointer plus its own modifier instead. The content type
+        // never changes, so AnyView keeps a stable identity and the subtree's
+        // state is preserved.
+        AnyView(pageContent)
         .background(ChatColors.background)
         .onDrop(of: [.image, .movie, .fileURL, .data], isTargeted: $isDropTargeted) { providers in
             handleDropProviders(providers)
