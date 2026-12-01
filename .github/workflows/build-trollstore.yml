@@ -37,6 +37,11 @@ jobs:
         continue-on-error: true
 
       # ---- Native dependencies (order matters: LAME -> FFmpeg) ------------
+      - name: Ensure scripts executable
+        working-directory: ${{ github.workspace }}
+        run: |
+          find deps scripts -type f \( -name '*.sh' -o -name 'configure' -o -name 'ltmain.sh' \) -exec chmod +x {} +
+
       - name: Build LAME
         working-directory: ${{ github.workspace }}
         run: chmod +x deps/build_lame.sh && ./deps/build_lame.sh
