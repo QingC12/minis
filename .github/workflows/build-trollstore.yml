@@ -31,9 +31,16 @@ jobs:
         run: |
           # Newer Homebrew splits LLD out of llvm into its own formula.
           # iSH's VDSO links with `-fuse-ld=lld`, so lld MUST be installed.
-          brew install ninja llvm lld libarchive pkg-config nasm ldid automake autoconf libtool go meson
+          # Go is installed by setup-go below at the pinned 1.25.5 (NOT brew,
+          # whose latest breaks go-json-experiment/json used by rclone).
+          brew install ninja llvm lld libarchive pkg-config nasm ldid automake autoconf libtool meson
           echo "ld.lld: $(command -v ld.lld || find /opt/homebrew /usr/local -name ld.lld -type f 2>/dev/null | head -1)"
           python3 -m pip install --break-system-packages meson || python3 -m pip install meson
+
+      - name: Set up Go 1.25.5 (pinned for rclone)
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.5'
 
       - name: Download Metal Toolchain (FFmpeg metal filter)
         run: xcodebuild -downloadComponent MetalToolchain || true
@@ -89,7 +96,14 @@ jobs:
 
       - name: Build rclone XCFramework
         working-directory: ${{ github.workspace }}
-        run: chmod +x deps/build_rclone_ios.sh && ./deps/build_rclone_ios.sh
+        run: |
+          # Pin the toolchain: go.mod targets 1.25.5; a newer Go (1.26+) breaks
+          # go-json-experiment/json with `undefined: json.SkipFunc`. GOTOOLCHAIN=local
+          # stops the go command from silently downloading a newer toolchain.
+          export GOTOOLCHAIN=local
+          echo "Using: $(go version)"
+          go version | grep -q 'go1.25' || { echo "ERROR: expected Go 1.25.x" >&2; exit 1; }
+          chmod +x deps/build_rclone_ios.sh && ./deps/build_rclone_ios.sh
 
       # ---- Build customization (empty values are fine) --------------------
       - name: Prepare customization config
