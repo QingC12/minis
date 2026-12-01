@@ -29,7 +29,10 @@ jobs:
 
       - name: Install build tools
         run: |
-          brew install ninja llvm libarchive pkg-config nasm ldid automake autoconf libtool go meson
+          # Newer Homebrew splits LLD out of llvm into its own formula.
+          # iSH's VDSO links with `-fuse-ld=lld`, so lld MUST be installed.
+          brew install ninja llvm lld libarchive pkg-config nasm ldid automake autoconf libtool go meson
+          echo "ld.lld: $(command -v ld.lld || find /opt/homebrew /usr/local -name ld.lld -type f 2>/dev/null | head -1)"
           python3 -m pip install --break-system-packages meson || python3 -m pip install meson
 
       - name: Download Metal Toolchain (FFmpeg metal filter)
@@ -66,7 +69,19 @@ jobs:
 
       - name: Build iSH
         working-directory: ${{ github.workspace }}
-        run: chmod +x deps/build_ish.sh && ./deps/build_ish.sh
+        run: |
+          # VDSO is linked with `-fuse-ld=lld`. Newer Homebrew ships ld.lld in
+          # the separate `lld` formula, so both LLVM and LLD bin dirs go on PATH.
+          # Without this, meson's VDSO step fails with "invalid linker name in
+          # argument '-fuse-ld=lld'".
+          export PATH="/opt/homebrew/opt/lld/bin:/opt/homebrew/opt/llvm/bin:$PATH"
+          LLD=$(command -v ld.lld || true)
+          if [ -n "$LLD" ]; then
+            echo "ld.lld found: $LLD"
+          else
+            echo "WARNING: ld.lld not found (VDSO will fail)" >&2
+          fi
+          chmod +x deps/build_ish.sh && ./deps/build_ish.sh
 
       - name: Prepare Alpine rootfs
         working-directory: ${{ github.workspace }}
