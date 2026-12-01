@@ -49,7 +49,12 @@ jobs:
         working-directory: ${{ github.workspace }}
         run: |
           rm -rf deps/ish
-          git clone --depth 1 --branch master https://github.com/OpenMinis/ish-arm64.git deps/ish
+          mkdir -p deps/ish
+          git clone --filter=blob:none --no-checkout https://github.com/OpenMinis/ish-arm64.git deps/ish
+          cd deps/ish
+          # Pinned to the exact commit the upstream OpenMinis repo references.
+          git checkout 0fd17a135e78b7a0cf08a4f5831217bbb76ed22f
+          git submodule update --init --recursive || true
 
       - name: Build iSH
         working-directory: ${{ github.workspace }}
