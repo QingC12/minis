@@ -118,11 +118,10 @@ jobs:
         working-directory: ${{ github.workspace }}
         run: |
           mkdir -p build
-          # Debug configuration on purpose: two huge SwiftUI `body` expressions
-          # (ContentView / AIChatView) hit "unable to type-check in reasonable
-          # time" under Release. Debug avoids that and is exactly what BUILDING.md
-          # recommends for command-line device builds. Functionally identical for
-          # a TrollStore sideload; symbols/size are larger but harmless.
+          # Debug configuration: ContentView's ~900-line `body` type-checks fine
+          # here but times out under Release. AIChatView's huge body was split
+          # into a `pageContent` sub-expression. Functionally identical for a
+          # TrollStore sideload; larger binary is harmless.
           xcodebuild \
             -project src/ios/Minis.xcodeproj \
             -scheme Minis \
