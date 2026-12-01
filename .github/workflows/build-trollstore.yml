@@ -139,17 +139,3 @@ jobs:
             out/Minis-trollstore.ipa
             out/Minis-trollstore.tipa
           retention-days: 90
-
-      - name: Publish Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ios17-${{ github.run_number }}
-          name: Minis iOS 17 TrollStore build #${{ github.run_number }}
-          body: |
-            Unsigned/fakesigned IPA for TrollStore Lite. Minimum OS: iOS 17.0.
-            Includes our client-identity preset patch (Codex / Claude Code / OpenCode / ...).
-          files: |
-            out/Minis-trollstore.ipa
-            out/Minis-trollstore.tipa
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
