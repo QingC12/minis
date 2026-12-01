@@ -40,7 +40,10 @@ jobs:
       - name: Ensure scripts executable
         working-directory: ${{ github.workspace }}
         run: |
-          find deps scripts -type f \( -name '*.sh' -o -name 'configure' -o -name 'ltmain.sh' \) -exec chmod +x {} +
+          find deps scripts -type f \( -name '*.sh' -o -name 'configure' -o -name 'ltmain.sh' \
+            -o -name 'install-sh' -o -name 'compile' -o -name 'config.guess' \
+            -o -name 'config.sub' -o -name 'depcomp' -o -name 'missing' \
+            -o -name 'config.rpath' -o -name 'mkinstalldirs' \) -exec chmod +x {} +
 
       - name: Build LAME
         working-directory: ${{ github.workspace }}
