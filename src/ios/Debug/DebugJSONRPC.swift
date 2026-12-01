@@ -2425,7 +2425,9 @@ final class DebugJSONRPC: @unchecked Sendable {
         }
 
         let decided = full &+ single
-        return [
+        // [T-ci-split-body] Explicit dictionary type: an untyped 18-key literal
+        // mixing Int/Double/Bool led the type-checker to time out on Xcode 26.
+        let result: [String: Any] = [
             "clusterCalls": calls,
             "clusterFull": full,
             "clusterSingle": single,
@@ -2444,6 +2446,7 @@ final class DebugJSONRPC: @unchecked Sendable {
             "hostPageSize": hostPage,
             "appFootprintMB": footprintMB,
         ]
+        return result
     }
 
     private func handleAppInfo(params: [String: Any] = [:]) -> Any {
