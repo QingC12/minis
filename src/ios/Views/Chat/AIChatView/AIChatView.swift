@@ -743,21 +743,12 @@ struct AIChatView: View {
         }
     }
 
-    var body: some View {
-        // [T-ios-chat-body-stack-erase] Type-erase the page's content before
-        // the ~80-modifier chain below. Most of those modifiers (.sheet,
-        // .onChange, .onReceive, .alert, ...) return an opaque `some View`
-        // from SwiftUI, whose size this module only learns at run time, so
-        // each step's result lives in its own dynamically sized stack buffer
-        // until body returns - and every one of those buffers held a full copy
-        // of this ZStack (message list, input bar, overlays). The 1.15 build
-        // has 98 such buffers in body alone; the 2026-10-02 13:34 crash was the
-        // 1MB main-thread stack running out while this body was first
-        // evaluated during a push (stack-guard SIGSEGV, 187 frames, ~80KB of
-        // static frames - the rest was these copies). Behind AnyView each step
-        // carries one pointer plus its own modifier instead. The content type
-        // never changes, so AnyView keeps a stable identity and the subtree's
-        // state is preserved.
+    // [T-ci-split-modifier-chain] The 78-modifier chain used to be one
+    // expression in body; Xcode 26.2 type-checker timed out solving it.
+    // Split into AnyView-erased stages: each is type-checked on its own,
+    // semantics and modifier order are unchanged.
+    private var chatStage1: AnyView {
+        AnyView(
         AnyView(pageContent)
         .background(ChatColors.background)
         .onDrop(of: [.image, .movie, .fileURL, .data], isTargeted: $isDropTargeted) { providers in
@@ -940,6 +931,12 @@ struct AIChatView: View {
         } message: {
             Text(AppLocalized("A task is running in this chat. Starting a new chat will stop it."))
         }
+        )
+    }
+
+    private var chatStage2: AnyView {
+        AnyView(
+        chatStage1
         .alert(AppLocalized("Clear Chat"), isPresented: $showClearChatConfirm) {
             Button(AppLocalized("Clear"), role: .destructive) { vm.clearChat() }
             Button(AppLocalized("Cancel"), role: .cancel) {}
@@ -1036,6 +1033,12 @@ struct AIChatView: View {
         // no Share/Done at all. .quickLookPreview presents the controller
         // itself full-screen, which brings the standard toolbar (Done, share
         // sheet, markup where supported) exactly as in Files.app.
+        )
+    }
+
+    private var chatStage3: AnyView {
+        AnyView(
+        chatStage2
         .quickLookPreview($previewDocumentFile)
         .sheet(item: $shareFile) { fileURL in
             MinisShareSheet(url: fileURL)
@@ -1264,6 +1267,25 @@ struct AIChatView: View {
         }
         .photosPicker(isPresented: $showPhotoPicker, selection: $selectedPhotoItems,
                       maxSelectionCount: 50, matching: .any(of: [.images, .videos]))
+        )
+    }
+
+    var body: some View {
+        // [T-ios-chat-body-stack-erase] Type-erase the page's content before
+        // the ~80-modifier chain below. Most of those modifiers (.sheet,
+        // .onChange, .onReceive, .alert, ...) return an opaque `some View`
+        // from SwiftUI, whose size this module only learns at run time, so
+        // each step's result lives in its own dynamically sized stack buffer
+        // until body returns - and every one of those buffers held a full copy
+        // of this ZStack (message list, input bar, overlays). The 1.15 build
+        // has 98 such buffers in body alone; the 2026-10-02 13:34 crash was the
+        // 1MB main-thread stack running out while this body was first
+        // evaluated during a push (stack-guard SIGSEGV, 187 frames, ~80KB of
+        // static frames - the rest was these copies). Behind AnyView each step
+        // carries one pointer plus its own modifier instead. The content type
+        // never changes, so AnyView keeps a stable identity and the subtree's
+        // state is preserved.
+        chatStage3
         .onChange(of: selectedPhotoItems) { items in
             guard !items.isEmpty else { return }
             // [T-ios-photo-pick-placeholder] 1) Insert a loading placeholder chip
