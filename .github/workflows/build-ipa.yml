@@ -114,6 +114,7 @@ jobs:
             -configuration Release-AppStore \
             -destination 'generic/platform=iOS' \
             -derivedDataPath build \
+            IPHONEOS_DEPLOYMENT_TARGET=16.0 \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             build 2>&1 | tee xcodebuild.log
 
@@ -159,6 +160,23 @@ jobs:
           cd ..
           ls -lh Minis-unsigned.ipa
           unzip -l Minis-unsigned.ipa | head -20
+
+      - name: Verify iOS 17 compatibility
+        run: |
+          set -euo pipefail
+          APP=out/Payload/Minis.app
+          MINOS="$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$APP/Info.plist")"
+          echo "Info.plist MinimumOSVersion = $MINOS"
+          echo "CFBundleShortVersionString = $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist")"
+          vtool -show-build "$APP/Minis" | sed -n '1,20p'
+          python3 - "$MINOS" <<'PY'
+          import sys
+          minos = sys.argv[1]
+          ver = tuple(int(p) for p in minos.split("."))
+          if ver > (17, 0):
+              sys.exit(f"FAIL: MinimumOSVersion {minos} > 17.0 — the IPA would not install on iOS 17")
+          print(f"OK: installable on iOS {minos}+ (includes iOS 17)")
+          PY
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
