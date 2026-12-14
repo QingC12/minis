@@ -211,3 +211,27 @@ curl -sS -o /dev/null -w '%{http_code}\n' https://<RELAY_HOST>/v1/models \
   -H 'User-Agent: opencode/1.0.0'
 # 200 → 该 UA 被放行；403 client_not_allowed → 换一个 token 再试
 ```
+
+---
+
+## iOS 27 SDK 依赖与 `MINIS_IOS27_SDK`
+
+上游 `main` 用到了 iOS 27 SDK 才有的符号，Xcode 26.x（SDK 26.5）编不过：
+
+| 文件 | 符号 |
+|---|---|
+| `Views/ContentView/Support/FoldAvoidance.swift` | `GeometryProxy.reservedRegions(kind:)`（27.1） |
+| `Views/Chat/AIChatView/Floating/FloatingWindowChrome.swift` | 同上 |
+| `Views/ContentView/Support/ToolbarVisibilityPriority.swift` | `ToolbarItemVisibilityPriority`、`ToolbarContent.visibilityPriority(_:)`（27.0） |
+| `Views/ContentView/Support/VerticalBarProbe.swift` | `UITraitCollection.verticalBarEdge`、`systemTraitsAffectingVerticalBarEdge`（27.1） |
+| `Views/Chat/AIChatView/Toolbar/ChatToolbarHost.swift` | `UIBarButtonItem.visibilityPriority`、`UIBarButtonItemVisibilityPriority`（27.0） |
+
+这些代码块现在都在 `#if MINIS_IOS27_SDK` 里：默认不定义 → 编成降级实现
+（折叠避让不偏移、垂直条探测恒为 false、工具栏优先级用系统默认）。用 Xcode 27
+构建时加上这个条件即可恢复原行为：
+
+```bash
+xcodebuild ... SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) MINIS_IOS27_SDK'
+```
+
+受影响的只是 iPhone Duo 折叠/垂直工具条适配，与 API Key、供应商、User-Agent 伪装无关。
