@@ -46,8 +46,18 @@ jobs:
       - name: Install build tools
         run: |
           set -x
-          brew install ninja meson llvm libarchive pkg-config ldid || true
+          brew install ninja meson llvm lld libarchive pkg-config ldid || true
           command -v go >/dev/null || brew install go
+
+          # Homebrew's llvm formula ships clang without ld.lld; the iSH VDSO
+          # build invokes `clang -fuse-ld=lld` and fails without it.
+          LLVM_BIN="$(brew --prefix llvm)/bin"
+          LLD_BIN="$(brew --prefix lld)/bin"
+          for t in ld.lld lld ld64.lld; do
+            [ -x "$LLD_BIN/$t" ] && ln -sf "$LLD_BIN/$t" "$LLVM_BIN/$t"
+          done
+          ls -l "$LLVM_BIN"/ld*.lld || true
+          "$LLVM_BIN/clang" --version | head -2
           go version
           meson --version
           ninja --version
