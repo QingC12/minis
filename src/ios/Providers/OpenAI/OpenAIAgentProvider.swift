@@ -602,11 +602,15 @@ final class OpenAIAgentProvider: AgentProvider {
 
         let isCodexOAuth = !provider.forceResponsesAPI && provider.isOAuth && provider.customBaseURL == nil
 
+        // [T-responses-parallel-tool-calls-400] Same fix as
+        // OpenAIProvider.buildResponsesAPIRequest: the key is only legal next
+        // to a non-empty `tools` array, so it is written in the tools branch
+        // below (and kept for the Codex backend, whose body shape is part of
+        // the codex_cli fingerprint).
         var body: [String: Any] = [
             "model": model.id,
             "stream": true,
             "store": false,
-            "parallel_tool_calls": true,
             "input": inputMessages,
         ]
         // Stable per-conversation key so the Responses API can hit prompt cache
@@ -698,6 +702,12 @@ final class OpenAIAgentProvider: AgentProvider {
         if !responsesTools.isEmpty {
             body["tools"] = responsesTools
             body["tool_choice"] = "auto"
+            // Legal only alongside a non-empty `tools` array — see the note on
+            // the body literal above.
+            body["parallel_tool_calls"] = true
+        } else if isCodexOAuth {
+            // The Codex backend's own client always sends it.
+            body["parallel_tool_calls"] = true
         }
         // [T-codex-fast-mode] Fast Mode toggle ("..." menu). This is the CHAT
         // agent-loop body builder — the injection in

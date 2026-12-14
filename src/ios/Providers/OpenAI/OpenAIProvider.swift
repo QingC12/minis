@@ -609,29 +609,38 @@ final class OpenAIProvider: LLMProvider {
         // get one response; we simply don't express that preference on
         // the wire.
         //
-        // Scope. The branch is intentionally narrow so a regression
-        // here can only affect Codex OAuth:
+        // Scope. Every Responses API surface that is not the public
+        // OpenAI endpoint, because both of them reject stream=false:
         //   • !useChat            — only the Responses API path; Chat
         //                           Completions instances are untouched
         //                           (they accept stream=false fine).
-        //   • !forceResponsesAPI  — third-party Responses-compatible
-        //                           endpoints (xAI etc.) work with
-        //                           stream=false; only the literal
-        //                           chatgpt.com Codex endpoint rejects.
-        //   • isOAuth             — API-key OpenAI Responses API
-        //                           accepts stream=false.
-        //   • customBaseURL==nil  — user-supplied proxy bases are NOT
-        //                           the Codex endpoint.
+        //   • isOAuth             — the literal chatgpt.com Codex
+        //                           endpoint refuses non-streaming.
+        //   • customBaseURL!=nil  — third-party / relay Responses
+        //                           endpoints refuse it too. Verified
+        //                           against api.xingchiapi.com (non-
+        //                           streaming POST hangs until the
+        //                           client times out) and
+        //                           api.keyruo.com (403
+        //                           `batch_processing_not_allowed`,
+        //                           "本站仅支持流式交互编程"). The
+        //                           earlier assumption that "xAI etc.
+        //                           work with stream=false" did not
+        //                           hold for relays that gate on it.
+        //
+        // The one case left on the plain POST path is api.openai.com
+        // with an API key and no custom base — the public endpoint
+        // genuinely accepts stream=false, so it keeps the cheaper call.
         //
         // Tradeoff. Streaming adds a few hundred ms of overhead vs a
-        // single POST for short responses, but the alternative on
-        // Codex OAuth is "request always fails", so this is strictly
-        // better. Streaming chunks are concatenated in
+        // single POST for short responses, but the alternative on a
+        // stream-only backend is "request always fails", so this is
+        // strictly better. Streaming chunks are concatenated in
         // sendMessageViaStream below; LLMResponse.text equals the
         // exact prose stream the same as a streamMessage caller would
         // see.
-        let isCodexOAuthBackend = !useChat && !forceResponsesAPI && isOAuth && customBaseURL == nil
-        if isCodexOAuthBackend {
+        let responsesNeedsStream = !useChat && (isOAuth || customBaseURL != nil)
+        if responsesNeedsStream {
             return try await sendMessageViaStream(
                 messages: messages,
                 systemPrompt: systemPrompt,
@@ -1043,6 +1052,12 @@ final class OpenAIProvider: LLMProvider {
 
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        // [T-responses-accept-sse] This function is only ever reached for
+        // streaming, so declaring SSE is correct for both API shapes and is
+        // what the real clients send. Relays that pick the response framing
+        // from `Accept` otherwise answer with a one-shot JSON body that the
+        // line reader cannot parse.
+        request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         for (key, value) in extraHeaders {
             request.setValue(value, forHTTPHeaderField: key)
         }
@@ -1340,6 +1355,13 @@ final class OpenAIProvider: LLMProvider {
             if let accountId = codexAccountId {
                 request.setValue(accountId, forHTTPHeaderField: "Chatgpt-Account-Id")
             }
+        } else if stream {
+            // [T-responses-accept-sse] Relays in front of the Responses API
+            // decide "stream or not" from `Accept` as well as from the body.
+            // Declaring SSE is what the real clients do; the Codex branch
+            // above is left alone so its header set stays identical to the
+            // codex_cli fingerprint.
+            request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         }
 
         for (key, value) in extraHeaders {
@@ -1351,11 +1373,18 @@ final class OpenAIProvider: LLMProvider {
             request.setValue(value, forHTTPHeaderField: key)
         }
 
+        // [T-responses-parallel-tool-calls-400] `parallel_tool_calls` is NOT
+        // written here. OpenAI validates it against `tools` — the request is
+        // rejected with "'parallel_tool_calls' is only allowed when 'tools'
+        // are specified" when the pair is incomplete — and every caller on
+        // this builder (Quick Test, title generation, the model-use bridge)
+        // passes `tools: nil`. The key is written inside the tools branch
+        // below; the Codex backend is the one exception, its body shape is
+        // part of the codex_cli fingerprint and always carries it.
         var body: [String: Any] = [
             "model": model.id,
             "stream": stream,
             "store": false,
-            "parallel_tool_calls": true,
             "input": messages,
         ]
         // [T-responses-max-output-tokens] Same injection (and same Codex
@@ -1397,6 +1426,13 @@ final class OpenAIProvider: LLMProvider {
         if let tools, !tools.isEmpty {
             body["tools"] = tools
             body["tool_choice"] = "auto"
+            // Only legal alongside a non-empty `tools` array — see the note on
+            // the body literal above.
+            body["parallel_tool_calls"] = true
+        } else if isCodexOAuth {
+            // The Codex backend's own client always sends it, and its body
+            // shape must stay byte-comparable to that client's.
+            body["parallel_tool_calls"] = true
         }
         // [T-model-use-chat-passthrough GH#72] Same verbatim merge as the
         // chat-completions builder. Skipped for Codex OAuth — its body shape
