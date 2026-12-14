@@ -235,3 +235,64 @@ xcodebuild ... SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) MINIS_IOS27_SDK
 ```
 
 受影响的只是 iPhone Duo 折叠/垂直工具条适配，与 API Key、供应商、User-Agent 伪装无关。
+
+---
+
+## Responses API 中转站：必须流式（`stream: true`）
+
+上游把"非官方 OpenAI 的 Responses 端点"当作可以用 `stream: false`，实测不成立。
+两个 sub2api 系中转站的真实回显：
+
+| 站点 | `stream: false` | `stream: true` |
+|---|---|---|
+| `api.keyruo.com` | `403 {"code":"batch_processing_not_allowed","message":"本站仅支持流式交互编程（stream=true），不支持非流式同步调用与批处理脚本"}` | `200`，SSE 正常 |
+| `api.xingchiapi.com` | 无响应，60s 超时 | `200`，SSE 正常 |
+
+Minis 里只有 `sendMessage`（Quick Test、标题生成、model-use 桥接）写死 `stream: false`，
+所以这几条路径在两家站上必然失败；`streamMessage`（正常对话）本来就是流式，不受影响。
+
+改动（`src/ios/Providers/OpenAI/OpenAIProvider.swift`）：
+
+```swift
+// 原
+let isCodexOAuthBackend = !useChat && !forceResponsesAPI && isOAuth && customBaseURL == nil
+// 新
+let responsesNeedsStream = !useChat && (isOAuth || customBaseURL != nil)
+```
+
+即：除"`api.openai.com` + API Key + 无自定义 base"这一种官方场景外，所有 Responses
+调用都走 `sendMessageViaStream`（内部用 `streamMessage` 收完 SSE 再拼成单条响应）。
+
+配套两处（顺带修掉官方端点同款 400）：
+
+1. `parallel_tool_calls` 只在 `tools` 非空时写入。OpenAI 的校验是
+   `'parallel_tool_calls' is only allowed when 'tools' are specified`，而 Quick Test 不传 tools。
+   Codex 后端例外，它的 body 形状属于 `codex_cli` 指纹，保持无条件写入。
+2. 流式请求补 `Accept: text/event-stream`（`streamRaw` 与 `buildResponsesAPIRequest`
+   的非 Codex 分支），部分网关靠这个头决定回 SSE 还是回一次性 JSON。
+
+### 配置这两家站
+
+```
+类型      : Responses API (v3)
+Base URL  : https://api.keyruo.com        （自动追加 /v1 保持开）
+            https://api.xingchiapi.com
+模型      : gpt-6.3-astra / gpt-6.1-sol   （手填，内置列表没有）
+            xingchiapi 只有 gpt-6.3-astra，gpt-6.1-sol 会 404
+User-Agent: Codex CLI                     （xingchiapi 的 /v1/models 不带白名单 UA 直接 500）
+```
+
+`/v1` 重复不会出现：`resolvedAPIBase` 在 `appendV1` 打开时会先剥掉 base 尾部的 `/v1`。
+
+### 验证脚本
+
+```bash
+BASE=https://api.keyruo.com; KEY=<KEY>
+curl -sS -N "$BASE/v1/responses" \
+  -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
+  -H 'User-Agent: codex_cli_rs/0.159.0' -H 'Accept: text/event-stream' \
+  -d '{"model":"gpt-6.3-astra","stream":true,"store":false,
+       "input":[{"role":"user","content":[{"type":"input_text","text":"Reply with exactly: OK"}]}],
+       "max_output_tokens":128}'
+# 预期：event: response.created …  "delta":"OK" … response.completed
+```
