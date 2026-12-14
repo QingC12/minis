@@ -1,0 +1,145 @@
+name: Build unsigned IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 360
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 1
+
+      - name: Toolchain report
+        run: |
+          uname -m
+          sw_vers
+          df -h /
+          ls /Applications | grep -i '^Xcode' || true
+          xcodebuild -version || true
+          xcrun --sdk iphoneos --show-sdk-version || true
+
+      - name: Select newest Xcode
+        run: |
+          set -euo pipefail
+          BEST="$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -1)"
+          if [ -n "$BEST" ]; then sudo xcode-select -s "$BEST"; fi
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /Library/Developer/CoreSimulator/Caches/* || true
+          rm -rf ~/Library/Developer/Xcode/DerivedData/* || true
+          df -h /
+
+      - name: Install build tools
+        run: |
+          set -x
+          brew install ninja meson llvm libarchive pkg-config ldid || true
+          command -v go >/dev/null || brew install go
+          go version
+          meson --version
+          ninja --version
+          ldid -v 2>&1 | head -3 || true
+
+      - name: Metal toolchain
+        run: xcodebuild -downloadComponent MetalToolchain || echo "Metal toolchain unavailable, continuing"
+
+      - name: Configure project
+        run: cp src/ios/Configs/ProviderCustomization.xcconfig.example src/ios/Configs/ProviderCustomization.xcconfig
+
+      - name: Build LAME
+        run: ./deps/build_lame.sh
+
+      - name: Build FFmpeg
+        run: ./deps/build_ffmpeg.sh
+
+      - name: Build iSH
+        run: ./deps/build_ish.sh
+
+      - name: Build Alpine rootfs
+        run: ./deps/prepare_alpine_rootfs.sh
+
+      - name: Build rclone
+        run: ./deps/build_rclone_ios.sh
+
+      - name: Build app
+        run: |
+          set -o pipefail
+          xcodebuild -project src/ios/Minis.xcodeproj -scheme Minis \
+            -configuration Release-AppStore \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee xcodebuild.log
+
+      - name: Package IPA
+        run: |
+          set -euo pipefail
+          APP="$(find build/Build/Products -maxdepth 2 -type d -name 'Minis.app' | head -1)"
+          test -n "$APP"
+          echo "APP=$APP"
+          rm -rf out && mkdir -p out/Payload
+          cp -R "$APP" out/Payload/
+          rm -rf "out/Payload/Minis.app/_CodeSignature" "out/Payload/Minis.app/embedded.mobileprovision"
+
+          APP_ENT="$(pwd)/ci/app.entitlements"
+          EXT_ENT="$(pwd)/ci/extension.entitlements"
+
+          sign_one() {
+            f="$1"; ent="$2"
+            case "$(file -b "$f")" in
+              *Mach-O*) ldid -S"$ent" "$f" ;;
+            esac
+          }
+
+          # main binary
+          ldid -S"$APP_ENT" out/Payload/Minis.app/Minis
+          # extensions
+          for appex in out/Payload/Minis.app/PlugIns/*.appex; do
+            [ -d "$appex" ] || continue
+            exe="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$appex/Info.plist")"
+            ldid -S"$EXT_ENT" "$appex/$exe"
+          done
+          # frameworks / dylibs / any other Mach-O payload
+          find out/Payload -type f -print0 | while IFS= read -r -d '' f; do
+            case "$f" in
+              out/Payload/Minis.app/Minis) continue ;;
+              out/Payload/Minis.app/PlugIns/*/*) continue ;;
+            esac
+            sign_one "$f" ""
+          done
+
+          cd out
+          zip -qry "../Minis-unsigned.ipa" Payload
+          cd ..
+          ls -lh Minis-unsigned.ipa
+          unzip -l Minis-unsigned.ipa | head -20
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Minis-ipa
+          path: Minis-unsigned.ipa
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-log
+          path: xcodebuild.log
+          retention-days: 7
+          if-no-files-found: ignore
