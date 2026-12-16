@@ -26,8 +26,10 @@ let slash = source("Agent/Chat/AIChatViewModel+SlashCommands.swift")
 let policy = source("Agent/Chat/ContextPolicy.swift")
 
 check("one key for the auto-compact setting", vm.contains("static let autoCompactKey = \"autoCompactOnThreshold\""))
-check("send reads the current setting, not the copy from init",
-      send.contains("sessionSource == \"shortcut\" || autoCompactSetting") && vm.contains("var autoCompactSetting: Bool { UserDefaults.standard.bool(forKey: Self.autoCompactKey) }"))
+check("send auto-compacts and continues without prompting",
+      send.contains("case .needsCompact:") && send.contains("compactAndSend()")
+      && !send.contains("showCompactBeforeSendPrompt = true")
+      && vm.contains("var autoCompactSetting: Bool { UserDefaults.standard.bool(forKey: Self.autoCompactKey) }"))
 check("Settings > Appearance has the switch", appearance.contains("@AppStorage(AIChatViewModel.autoCompactKey) private var autoCompact")
       && appearance.contains("Toggle(AppLocalized(\"Auto-Compact\"), isOn: $autoCompact)"))
 check("minis-config chat.autoCompact on the same key",

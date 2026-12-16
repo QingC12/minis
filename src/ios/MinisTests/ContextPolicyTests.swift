@@ -73,6 +73,21 @@ final class ContextPolicyTests: XCTestCase {
         XCTAssertEqual(policy.compactThreshold, 980_000)
     }
 
+    /// [T-ctx-1m-auto-compact] A 1,050,000-token model (gpt-6-astra in the
+    /// models.dev catalog) must compact at 1M, not at `window - 20K` =
+    /// 1,030,000 which the provider rejects first (input + max_output_tokens).
+    func testTier_1M50K_compactsAtOneMillion() {
+        let policy = ContextPolicy(contextWindow: 1_050_000)
+        XCTAssertEqual(policy.compactThreshold, 1_000_000)
+        XCTAssertEqual(policy.offloadThreshold, 0, "offload must not preempt the 1M summary")
+        XCTAssertEqual(policy.offloadTarget, 0)
+        XCTAssertFalse(policy.exhaustedOnly)
+        XCTAssertTrue(policy.manualCompactAllowed)
+        XCTAssertEqual(policy.check(estimatedTokens: 999_999, contextWindow: 1_050_000), .ok)
+        XCTAssertEqual(policy.check(estimatedTokens: 1_000_000, contextWindow: 1_050_000), .needsCompact)
+        XCTAssertEqual(policy.check(estimatedTokens: 1_020_000, contextWindow: 1_050_000), .needsCompact)
+    }
+
     // MARK: - Boundary: Tier Edges
 
     func testBoundary_31999() {

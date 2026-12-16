@@ -143,26 +143,18 @@ extension AIChatViewModel {
             case .ok:
                 break
             case .needsCompact:
-                if sessionSource == "shortcut" || autoCompactSetting {
-                    // Shortcut sessions can't show UI prompts; auto-compact
-                    // opt-in [T-chat-auto-compact-opt-in] rides the same
-                    // no-prompt path — compact and send without asking.
-                    logger.info("[Context] Near capacity — auto-compacting (\(sessionSource == "shortcut" ? "shortcut session" : "autoCompactEnabled"))")
-                    pendingSendText = text
-                    pendingSendAttachments = pendingAttachments
-                    pendingSendIsFromComposer = usingComposer
-                    if usingComposer { inputText = ""; attachments = [] }
-                    SendPerf.setOutcome("autoCompact")
-                    compactAndSend()
-                    return
-                }
+                // [T-ctx-1m-auto-compact] Always compact and continue without a
+                // confirmation dialog. The prompt is gone: the pending text is
+                // queued, older messages are summarized in the background, and
+                // the queued message is sent automatically right after the
+                // summary is written — the conversation never waits on a tap.
+                logger.info("[Context] Near capacity — auto-compacting and sending without prompt (model=\(self.resolveCurrentEntry()?.model.id ?? "?"))")
                 pendingSendText = text
                 pendingSendAttachments = pendingAttachments
                 pendingSendIsFromComposer = usingComposer
                 if usingComposer { inputText = ""; attachments = [] }
-                showCompactBeforeSendPrompt = true
-                logger.info("[Context] Near capacity — prompting user to compact before send")
-                SendPerf.setOutcome("compactPrompt")
+                SendPerf.setOutcome("autoCompact")
+                compactAndSend()
                 return
             case .exhausted:
                 if sessionSource == "shortcut" {

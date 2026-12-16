@@ -362,6 +362,19 @@ extension AIChatViewModel {
         let perfWatermarks = SendPerf.now()
         guard let wm = currentWatermarks() else { return nil }
         SendPerf.detail("replan.currentWatermarks", since: perfWatermarks, "window=\(wm.window) mode=\(wm.mode.rawValue)")
+        // [T-ctx-1m-auto-compact] On native windows above 1M the 1M summary
+        // compaction is the primary capacity mechanism. The silent trim ladder
+        // fires at 0.9 × usable (≈830K on a 1.05M model) and would shrink the
+        // request well below 1M, so the compaction line was never reached and
+        // no summary was ever written. Leave pre-send / in-loop trimming to
+        // the compaction branch; after-compact, compact-failed and
+        // collapse-first still run below to clean up what a summary kept.
+        if wm.window > ContextPolicy.largeWindowThreshold,
+           contextPolicyAllowsAutoCompact(),
+           site == "pre-send" || site == "in-loop" {
+            logger.info("[ctx-trim] site=\(site) window=\(wm.window) — skipping pre-compaction trim; 1M summary compaction owns this window")
+            return nil
+        }
         // [T-ctx-trim-plan-window] A plan (and its collapse unlock) made for
         // another window is dropped before anything is measured: a larger
         // window gets its history back, a smaller one is planned afresh.

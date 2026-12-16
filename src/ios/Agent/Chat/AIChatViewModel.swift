@@ -199,7 +199,11 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
     /// [T-chat-auto-compact-inloop] Max in-loop auto-compactions per single
     /// user turn. Beyond this the loop stops as exhausted rather than
     /// compacting endlessly (which would defeat the maxAgentTurns backstop).
-    static let maxInLoopCompactions = 3
+    /// [T-ctx-1m-auto-compact] Raised 3 → 50 so a single long agent turn on a
+    /// large-window model can keep compacting and continue instead of stopping
+    /// once the third compaction was spent. The per-loop no-progress guard and
+    /// the overall maxAgentTurns ceiling still bound the loop.
+    static let maxInLoopCompactions = 50
 
     /// [StreamDiag] (#181) Monotonic counter tagging each outbound streaming
     /// request so the stall watchdog's log line can be correlated with the

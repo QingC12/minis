@@ -293,7 +293,7 @@ do {
               vm.contains("switch checkContextBeforeSend() {")
               && vm.contains("var inLoopVerdict = checkContextBeforeSend(site: \"in-loop\")")
               && vm.contains("switch inLoopVerdict {"))
-        check("in-loop compaction is capped at 3", vm.contains("static let maxInLoopCompactions = 3"))
+        check("in-loop compaction cap is raised for long runs", vm.contains("static let maxInLoopCompactions = 50"))
         check("user cap → proportional 85%", policy.contains("compactThreshold = Int(Double(contextWindow) * 0.85)"))
         check("hard stop at the ceiling", policy.contains("if contextWindow > 0, estimatedTokens >= contextWindow {"))
     }

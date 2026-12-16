@@ -9,6 +9,14 @@ import Foundation
 /// - **64K–128K**: Auto-offload when remaining ≤ 20K. Auto-compact when remaining ≤ 10K.
 /// - **≥ 128K**: Auto-offload when remaining ≤ 40K. Auto-compact when remaining ≤ 20K.
 struct ContextPolicy {
+    /// [T-ctx-1m-auto-compact] Native windows above this size compact once
+    /// usage reaches `largeWindowCompactLine` (1M) instead of waiting for
+    /// `window - 20K`. On a 1,050,000-token model `window - 20K` = 1,030,000
+    /// sits so close to the ceiling that the provider rejects the request
+    /// (input + max_output_tokens) before the policy ever asks for a summary.
+    static let largeWindowThreshold = 1_000_000
+    static let largeWindowCompactLine = 1_000_000
+
     /// Tokens used must exceed this to trigger auto-offload. 0 = offload disabled.
     let offloadThreshold: Int
     /// Target token count after offloading. 0 = offload everything eligible.
@@ -60,6 +68,19 @@ struct ContextPolicy {
             offloadTarget = contextWindow - 15_000
             compactThreshold = 0
             exhaustedOnly = true
+            manualCompactAllowed = true
+        } else if contextWindow > Self.largeWindowThreshold {
+            // [T-ctx-1m-auto-compact] >1M native windows (e.g. 1,050,000):
+            // compact automatically as soon as the request reaches 1M tokens.
+            // Offload is disabled here (0) so the non-lossy tool-payload
+            // offload / trim ladder cannot silently shrink the request below
+            // 1M and preempt the summary compaction the user asked for.
+            // The remaining native headroom (e.g. 50K) is left for the reply;
+            // `dynamicMaxTokens` clamps max_tokens to what still fits.
+            offloadThreshold = 0
+            offloadTarget = 0
+            compactThreshold = Self.largeWindowCompactLine
+            exhaustedOnly = false
             manualCompactAllowed = true
         } else if contextWindow < 128_000 {
             // 64K–128K: offload when remaining ≤ 20K, compact when remaining ≤ 10K
