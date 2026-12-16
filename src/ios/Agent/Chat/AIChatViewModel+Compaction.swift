@@ -45,9 +45,20 @@ extension AIChatViewModel {
         let m = contextMeasurement()
         let measured = m.measured
         let result = policy.check(estimatedTokens: measured, contextWindow: contextWindow)
+        // [T-ctx-turn-budget] Turn-count cap, independent of tokens: relays
+        // that allow only N agent-loop turns per conversation refuse the
+        // request once the outbound history carries N assistant messages
+        // (measured: cap fires around 100–110 on a 100-turn relay). Compact
+        // at 90 so the summary replaces the history before the refusal, then
+        // the caller resumes the same conversation — no new session needed.
+        var verdict = result
+        if result == .ok, ContextPolicy.turnBudgetExceeded(agentLoopTurns: m.agentLoopTurns) {
+            verdict = .needsCompact
+            logger.info("[TurnBudget] site=\(site) agentLoopTurns=\(m.agentLoopTurns) messages=\(m.messageCount) line=\(ContextPolicy.agentLoopCompactLine) → needsCompact")
+        }
         // [CtxMeter] decide — every capacity decision with its inputs, so a
         // field log can replay why a turn compacted, stopped or was sent.
-        logger.info("[CtxMeter] decide site=\(site) model=\(entry.model.id) history=\(m.history) fixed=\(m.fixed) ratio=\(String(format: "%.3f", m.ratio))(\(m.source)) echo=\(self.contextEchoesReasoning) measured=\(measured) threshold=\(policy.compactThreshold) window=\(contextWindow) userCap=\(resolved.isUserCap) → \(String(describing: result))")
+        logger.info("[CtxMeter] decide site=\(site) model=\(entry.model.id) history=\(m.history) fixed=\(m.fixed) ratio=\(String(format: "%.3f", m.ratio))(\(m.source)) echo=\(self.contextEchoesReasoning) measured=\(measured) threshold=\(policy.compactThreshold) window=\(contextWindow) userCap=\(resolved.isUserCap) agentLoopTurns=\(m.agentLoopTurns)/\(ContextPolicy.agentLoopCompactLine) messages=\(m.messageCount) → \(String(describing: verdict))")
         let markerInfo: String
         if let m = cachedLatestMarker {
             let ageSec = Int(Date().timeIntervalSince(m.createdAt))
@@ -55,8 +66,8 @@ extension AIChatViewModel {
         } else {
             markerInfo = "marker=nil"
         }
-        logger.verbose("[CompactDiag] checkContextBeforeSend: model=\(entry.model) window=\(contextWindow) userCap=\(resolved.isUserCap) measured=\(measured) fixed=\(self.contextFixedTokens) ratio=\(String(format: "%.2f", self.contextCalibrationRatio())) compactThreshold=\(policy.compactThreshold) offloadThreshold=\(policy.offloadThreshold) exhaustedOnly=\(policy.exhaustedOnly) → \(String(describing: result)) | \(markerInfo) | agentHistory.count=\(self.agentHistory.count)")
-        return result
+        logger.verbose("[CompactDiag] checkContextBeforeSend: model=\(entry.model) window=\(contextWindow) userCap=\(resolved.isUserCap) measured=\(measured) fixed=\(self.contextFixedTokens) ratio=\(String(format: "%.2f", self.contextCalibrationRatio())) compactThreshold=\(policy.compactThreshold) offloadThreshold=\(policy.offloadThreshold) exhaustedOnly=\(policy.exhaustedOnly) agentLoopTurns=\(m.agentLoopTurns) → \(String(describing: verdict)) | \(markerInfo) | agentHistory.count=\(self.agentHistory.count)")
+        return verdict
     }
 
     // MARK: - Outbound context measurement [T-ctx-measure-outbound]
@@ -89,6 +100,10 @@ extension AIChatViewModel {
     /// The measurement with its parts, for the [CtxMeter] logs.
     struct ContextMeasurement {
         let history: Int, fixed: Int, ratio: Double, source: String, measured: Int
+        /// [T-ctx-turn-budget] Outbound agent-loop turns (assistant messages in
+        /// the request history) and total message count, for relays that cap
+        /// the number of turns a conversation may carry.
+        let agentLoopTurns: Int, messageCount: Int
     }
     func contextMeasurement(ratio override: Double? = nil) -> ContextMeasurement {
         // [SendPerf] The two halves are timed apart; detail() is a no-op
@@ -105,7 +120,9 @@ extension AIChatViewModel {
         let source = override != nil ? "forced"
             : ContextSizeMeter.ratioSource(for: model, known: contextCalibrationRatios, lastLearned: lastLearnedCalibration)
         return ContextMeasurement(history: history, fixed: contextFixedTokens, ratio: ratio, source: source,
-                                  measured: ContextSizeMeter.calibrated(history + contextFixedTokens, ratio: ratio))
+                                  measured: ContextSizeMeter.calibrated(history + contextFixedTokens, ratio: ratio),
+                                  agentLoopTurns: ContextPolicy.agentLoopTurns(in: effective),
+                                  messageCount: effective.count)
     }
 
     /// Record the estimate of the request being dispatched, so the provider's

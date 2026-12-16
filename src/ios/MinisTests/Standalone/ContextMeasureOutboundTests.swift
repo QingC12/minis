@@ -467,7 +467,7 @@ do {
 
     // In-loop guard: progress, then window.
     check("in-loop compaction is measured before and after",
-          vm.contains("lastInLoopCompactionMadeNoProgress = sizeAfter >= sizeBefore"))
+          vm.contains("lastInLoopCompactionMadeNoProgress = sizeAfter >= sizeBefore && turnsAfter >= turnsBefore"))
     check("…and not retried without progress", vm.contains("!lastInLoopCompactionMadeNoProgress,"))
     check("budget spent but within the window → send", vm.contains("if settle.step == .sendWithinWindow {"))
 

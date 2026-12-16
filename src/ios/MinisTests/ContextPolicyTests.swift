@@ -416,4 +416,27 @@ final class ContextPolicyTests: XCTestCase {
         XCTAssertEqual(policy.check(estimatedTokens: 250_000, contextWindow: 200_000), .needsCompact)
         XCTAssertEqual(policy.check(estimatedTokens: 179_999, contextWindow: 200_000), .ok)
     }
+
+    // MARK: - [T-ctx-turn-budget] Agent-loop turn cap (100-turn relays)
+
+    /// A 100-turn relay must be pre-empted at 90 outbound agent-loop turns.
+    func testTurnBudget_lineIs90() {
+        XCTAssertEqual(ContextPolicy.agentLoopCompactLine, 90)
+        XCTAssertFalse(ContextPolicy.turnBudgetExceeded(agentLoopTurns: 89))
+        XCTAssertTrue(ContextPolicy.turnBudgetExceeded(agentLoopTurns: 90))
+        XCTAssertTrue(ContextPolicy.turnBudgetExceeded(agentLoopTurns: 110))
+    }
+
+    /// Only assistant messages count: tool results ride in user-role messages
+    /// and the compaction summary is a text part, so neither adds a turn.
+    func testTurnBudget_countsAssistantMessagesOnly() {
+        let msgs: [AgentMessage] = [
+            AgentMessage(role: .user, parts: [.text("hi")]),
+            AgentMessage(role: .assistant, parts: []),
+            AgentMessage(role: .user, parts: [.toolResult(id: "t1", name: "shell_execute", content: "ok", isError: false)]),
+            AgentMessage(role: .assistant, parts: []),
+        ]
+        XCTAssertEqual(ContextPolicy.agentLoopTurns(in: msgs), 2)
+        XCTAssertEqual(ContextPolicy.agentLoopTurns(in: []), 0)
+    }
 }

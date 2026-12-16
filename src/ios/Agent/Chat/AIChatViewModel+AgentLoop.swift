@@ -880,7 +880,15 @@ extension AIChatViewModel {
                     }
                     compactionsThisLoop += 1
                     let sizeBefore = measureOutboundContextTokens()
-                    logger.info("[Context] In-loop near capacity — auto-compacting (\(compactionsThisLoop)/\(Self.maxInLoopCompactions)) turnCount=\(turnCount) measured=\(sizeBefore)")
+                    // [T-ctx-turn-budget] Turn progress is tracked alongside
+                    // token progress: on a turn-capped relay the history may
+                    // be small in tokens yet 90+ agent-loop turns deep, and a
+                    // compaction that drops the turn count HAS made progress
+                    // even when the token size barely moves. Without this a
+                    // long single-turn run would compact once, be flagged
+                    // "no progress", and then hit the relay cap at 180 turns.
+                    let turnsBefore = ContextPolicy.agentLoopTurns(in: effectiveAgentHistoryUncounted())
+                    logger.info("[Context] In-loop near capacity — auto-compacting (\(compactionsThisLoop)/\(Self.maxInLoopCompactions)) turnCount=\(turnCount) measured=\(sizeBefore) agentLoopTurns=\(turnsBefore)/\(ContextPolicy.agentLoopCompactLine)")
                     let markerBefore = cachedLatestMarker?.id
                     await compactBefore(anchorId, allowDuringProcessing: true)
                     // [T-ctx-trim-ladder] Bring what the summary kept down to
@@ -890,8 +898,9 @@ extension AIChatViewModel {
                     replanTrim(site: cachedLatestMarker?.id == markerBefore ? "compact-failed" : "after-compact",
                                allowCollapse: true)
                     let sizeAfter = measureOutboundContextTokens()
-                    lastInLoopCompactionMadeNoProgress = sizeAfter >= sizeBefore
-                    logger.info("[Context] In-loop compact result: measured \(sizeBefore) → \(sizeAfter)\(lastInLoopCompactionMadeNoProgress ? " (no progress — will not retry)" : "")")
+                    let turnsAfter = ContextPolicy.agentLoopTurns(in: effectiveAgentHistoryUncounted())
+                    lastInLoopCompactionMadeNoProgress = sizeAfter >= sizeBefore && turnsAfter >= turnsBefore
+                    logger.info("[Context] In-loop compact result: measured \(sizeBefore) → \(sizeAfter), agentLoopTurns \(turnsBefore) → \(turnsAfter)\(lastInLoopCompactionMadeNoProgress ? " (no progress — will not retry)" : "")")
 
                     // [T-ios-inloop-compact-divider-order] GH#235. Seal the
                     // bubble this run has been writing into and continue in a

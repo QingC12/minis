@@ -17,6 +17,31 @@ struct ContextPolicy {
     static let largeWindowThreshold = 1_000_000
     static let largeWindowCompactLine = 1_000_000
 
+    /// [T-ctx-turn-budget] Some relays (and Codex-style gateways) cap a
+    /// conversation at a fixed number of "turns", counted from the agent-loop
+    /// iterations the outbound request carries — one assistant message per
+    /// loop pass. On a 100-turn relay the cap fires around 100–110 loop turns
+    /// (measured: 377 loop turns in one session, one cap hit, `/compact`
+    /// resumed the same session). Compact proactively at this outbound loop
+    /// count, before the relay refuses the request. Compaction folds the
+    /// outbound history into a summary marker, so the count restarts without
+    /// opening a new conversation. 0 disables the rule.
+    static let agentLoopCompactLine = 90
+
+    /// Agent-loop turns in an outbound request: the assistant messages in the
+    /// history the request will actually carry. Tool results ride in
+    /// user-role messages and the summary is a text part, so neither adds to
+    /// the count.
+    static func agentLoopTurns(in messages: [AgentMessage]) -> Int {
+        messages.reduce(0) { $0 + ($1.role == .assistant ? 1 : 0) }
+    }
+
+    /// Whether an outbound request carrying `agentLoopTurns` assistant turns
+    /// is at or past the proactive compaction line. False when the rule is off.
+    static func turnBudgetExceeded(agentLoopTurns: Int) -> Bool {
+        agentLoopCompactLine > 0 && agentLoopTurns >= agentLoopCompactLine
+    }
+
     /// Tokens used must exceed this to trigger auto-offload. 0 = offload disabled.
     let offloadThreshold: Int
     /// Target token count after offloading. 0 = offload everything eligible.
