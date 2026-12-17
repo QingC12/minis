@@ -8,6 +8,21 @@ extension AIChatViewModel {
 
     // MARK: - Context Compaction
 
+    // MARK: - [T-relay-limit-profile] Per-model relay limit lines
+
+    /// Explicit token compaction line for the active model, or nil to derive
+    /// the line from the context-window policy. Values <= 0 count as unset.
+    func autoCompactTokenLine() -> Int? {
+        guard let line = resolveCurrentEntry()?.overrides.autoCompactTokenLine, line > 0 else { return nil }
+        return line
+    }
+
+    /// Outbound agent-loop turn line for the active model: the per-model
+    /// override when set (0 = off for this model), otherwise the global 90.
+    func autoCompactTurnLine() -> Int {
+        resolveCurrentEntry()?.overrides.autoCompactTurnLine ?? ContextPolicy.agentLoopCompactLine
+    }
+
     /// Check context usage against the model's policy thresholds.
     /// Resolves the entry via `resolveCurrentEntry()` — the SAME resolution the
     /// send path uses (availability re-routing, cachedSessionModelId fallback,
@@ -25,7 +40,9 @@ extension AIChatViewModel {
         let contextWindow = resolved.window
         guard contextWindow > 0 else { return .ok }
 
-        let policy = ContextPolicy(contextWindow: contextWindow, isUserCap: resolved.isUserCap)
+        let tokenLine = autoCompactTokenLine()
+        let turnLine = autoCompactTurnLine()
+        let policy = ContextPolicy(contextWindow: contextWindow, isUserCap: resolved.isUserCap, compactLine: tokenLine)
         // [T-ctx-measure-outbound] Judge the request that is about to go out.
         //
         // This used to be `max(estimateContextTokens(), lastReportedContextTokens())`.
@@ -52,13 +69,13 @@ extension AIChatViewModel {
         // at 90 so the summary replaces the history before the refusal, then
         // the caller resumes the same conversation — no new session needed.
         var verdict = result
-        if result == .ok, ContextPolicy.turnBudgetExceeded(agentLoopTurns: m.agentLoopTurns) {
+        if result == .ok, ContextPolicy.turnBudgetExceeded(agentLoopTurns: m.agentLoopTurns, line: turnLine) {
             verdict = .needsCompact
-            logger.info("[TurnBudget] site=\(site) agentLoopTurns=\(m.agentLoopTurns) messages=\(m.messageCount) line=\(ContextPolicy.agentLoopCompactLine) → needsCompact")
+            logger.info("[TurnBudget] site=\(site) agentLoopTurns=\(m.agentLoopTurns) messages=\(m.messageCount) line=\(turnLine) → needsCompact")
         }
         // [CtxMeter] decide — every capacity decision with its inputs, so a
         // field log can replay why a turn compacted, stopped or was sent.
-        logger.info("[CtxMeter] decide site=\(site) model=\(entry.model.id) history=\(m.history) fixed=\(m.fixed) ratio=\(String(format: "%.3f", m.ratio))(\(m.source)) echo=\(self.contextEchoesReasoning) measured=\(measured) threshold=\(policy.compactThreshold) window=\(contextWindow) userCap=\(resolved.isUserCap) agentLoopTurns=\(m.agentLoopTurns)/\(ContextPolicy.agentLoopCompactLine) messages=\(m.messageCount) → \(String(describing: verdict))")
+        logger.info("[CtxMeter] decide site=\(site) model=\(entry.model.id) history=\(m.history) fixed=\(m.fixed) ratio=\(String(format: "%.3f", m.ratio))(\(m.source)) echo=\(self.contextEchoesReasoning) measured=\(measured) threshold=\(policy.compactThreshold) tokenLine=\(tokenLine.map(String.init) ?? "auto") window=\(contextWindow) userCap=\(resolved.isUserCap) agentLoopTurns=\(m.agentLoopTurns)/\(turnLine) messages=\(m.messageCount) → \(String(describing: verdict))")
         let markerInfo: String
         if let m = cachedLatestMarker {
             let ageSec = Int(Date().timeIntervalSince(m.createdAt))
@@ -271,7 +288,7 @@ extension AIChatViewModel {
         guard let entry = resolveCurrentEntry() else { return (warmUp, false) }
         let resolved = resolvedContextWindow(for: entry.model)
         guard resolved.window > 0, contextFixedTokens > 0 else { return (warmUp, false) }
-        let policy = ContextPolicy(contextWindow: resolved.window, isUserCap: resolved.isUserCap)
+        let policy = ContextPolicy(contextWindow: resolved.window, isUserCap: resolved.isUserCap, compactLine: autoCompactTokenLine())
         let line = policy.compactThreshold > 0 ? policy.compactThreshold : resolved.window
         let budget = Int(Double(line) / contextCalibrationRatio(for: entry.model.id)) - contextFixedTokens
         let echo = contextEchoesReasoning
@@ -309,7 +326,7 @@ extension AIChatViewModel {
         guard let entry = resolveCurrentEntry() else { return nil }
         let resolved = resolvedContextWindow(for: entry.model)
         guard resolved.window > 0 else { return nil }
-        return (ContextPolicy(contextWindow: resolved.window, isUserCap: resolved.isUserCap), resolved.window)
+        return (ContextPolicy(contextWindow: resolved.window, isUserCap: resolved.isUserCap, compactLine: autoCompactTokenLine()), resolved.window)
     }
 
     /// False for the exhausted-only tiers (windows under 64K), where a model
@@ -386,10 +403,11 @@ extension AIChatViewModel {
         // no summary was ever written. Leave pre-send / in-loop trimming to
         // the compaction branch; after-compact, compact-failed and
         // collapse-first still run below to clean up what a summary kept.
-        if wm.window > ContextPolicy.largeWindowThreshold,
+        let explicitTokenLine = autoCompactTokenLine()
+        if (wm.window > ContextPolicy.largeWindowThreshold || explicitTokenLine != nil),
            contextPolicyAllowsAutoCompact(),
            site == "pre-send" || site == "in-loop" {
-            logger.info("[ctx-trim] site=\(site) window=\(wm.window) — skipping pre-compaction trim; 1M summary compaction owns this window")
+            logger.info("[ctx-trim] site=\(site) window=\(wm.window) tokenLine=\(explicitTokenLine.map(String.init) ?? "auto") — skipping pre-compaction trim; summary compaction owns this window")
             return nil
         }
         // [T-ctx-trim-plan-window] A plan (and its collapse unlock) made for

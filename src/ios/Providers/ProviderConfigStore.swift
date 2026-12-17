@@ -1353,6 +1353,11 @@ final class ProviderConfigStore: ObservableObject {
                     if let tp = entry.overrides.topP { o["topP"] = tp }
                     if let ch = entry.overrides.customHeaders, !ch.isEmpty { o["customHeaders"] = ch }
                     if let eb = entry.overrides.extraBodyParams, !eb.isEmpty { o["extraBodyParams"] = eb }
+                    // [T-relay-limit-profile] Per-model relay auto-compact
+                    // lines. Same hand-enumerated contract: a new field is
+                    // dropped on export unless listed here.
+                    if let tl = entry.overrides.autoCompactTokenLine { o["autoCompactTokenLine"] = tl }
+                    if let tr = entry.overrides.autoCompactTurnLine { o["autoCompactTurnLine"] = tr }
                     m["overrides"] = o
                 }
                 return m
@@ -1606,6 +1611,9 @@ final class ProviderConfigStore: ObservableObject {
                     overrides.topP = o["topP"] as? Double
                     overrides.customHeaders = o["customHeaders"] as? [String: String]
                     overrides.extraBodyParams = o["extraBodyParams"] as? [String: String]
+                    // [T-relay-limit-profile] Mirror of the export above.
+                    overrides.autoCompactTokenLine = o["autoCompactTokenLine"] as? Int
+                    overrides.autoCompactTurnLine = o["autoCompactTurnLine"] as? Int
                 }
                 let entry = ModelEntry(
                     providerInstanceId: instance.id,

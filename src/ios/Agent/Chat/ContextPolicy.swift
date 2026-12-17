@@ -38,8 +38,11 @@ struct ContextPolicy {
 
     /// Whether an outbound request carrying `agentLoopTurns` assistant turns
     /// is at or past the proactive compaction line. False when the rule is off.
-    static func turnBudgetExceeded(agentLoopTurns: Int) -> Bool {
-        agentLoopCompactLine > 0 && agentLoopTurns >= agentLoopCompactLine
+    /// [T-relay-limit-profile] `line` is the per-model override when set:
+    /// 0 disables the turn rule for a model on a token-capped relay, nil keeps
+    /// the global default (90).
+    static func turnBudgetExceeded(agentLoopTurns: Int, line: Int = agentLoopCompactLine) -> Bool {
+        line > 0 && agentLoopTurns >= line
     }
 
     /// Tokens used must exceed this to trigger auto-offload. 0 = offload disabled.
@@ -67,7 +70,22 @@ struct ContextPolicy {
     /// the compaction call, and "I want this group to stay under 32K" is an
     /// instruction to compact, not a reason to stop compacting. So a user cap
     /// gets proportional thresholds and always keeps auto-compact available.
-    init(contextWindow: Int, isUserCap: Bool = false) {
+    /// [T-relay-limit-profile] `compactLine` is a per-model token line the
+    /// user set for a relay that caps a conversation below the model's native
+    /// window (e.g. 270K total with compaction at 250K). When > 0 it replaces
+    /// the tier table: compact at the line, whole window left for the reply,
+    /// no silent offload and not "exhausted only" — the request must reach the
+    /// line so the summary compaction actually runs. nil / <= 0 keeps the
+    /// existing tier behaviour.
+    init(contextWindow: Int, isUserCap: Bool = false, compactLine: Int? = nil) {
+        if let line = compactLine, line > 0 {
+            offloadThreshold = 0
+            offloadTarget = 0
+            compactThreshold = line
+            exhaustedOnly = false
+            manualCompactAllowed = true
+            return
+        }
         if isUserCap {
             // Proportional: compact at 85%, offload at 70%, settle back to 55%.
             // Percentages (not fixed subtractions) keep the headroom sane across

@@ -1,6 +1,98 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Relay Limits" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Relay Limits"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "中转站限制"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "中轉站限制"
+          }
+        }
+      }
+    },
+    "Token Compact Line" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Token Compact Line"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Token 压缩线"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Token 壓縮線"
+          }
+        }
+      }
+    },
+    "Turn Compact Line" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn Compact Line"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AGENT 轮数压缩线"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AGENT 輪數壓縮線"
+          }
+        }
+      }
+    },
+    "Token Compact Line: auto-compact when estimated tokens reach it (empty: follow the context window policy). Turn Compact Line: agent-loop turns before auto-compact (empty: 90, 0: off)." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Token Compact Line: auto-compact when estimated tokens reach it (empty: follow the context window policy). Turn Compact Line: agent-loop turns before auto-compact (empty: 90, 0: off)."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Token 压缩线：预估 token 达到该值时自动压缩上下文（留空：按上下文窗口策略）。AGENT 轮数压缩线：AGENT 循环达到该轮数时自动压缩（留空：90，0：关闭）。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Token 壓縮線：預估 token 達到該值時自動壓縮上下文（留空：依上下文視窗策略）。AGENT 輪數壓縮線：AGENT 循環達到該輪數時自動壓縮（留空：90，0：關閉）。"
+          }
+        }
+      }
+    },
     "" : {
 
     },

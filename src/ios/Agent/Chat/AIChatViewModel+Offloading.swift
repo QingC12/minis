@@ -459,7 +459,10 @@ extension AIChatViewModel {
         // offload (offloadThreshold == 0) for a model with ample room for it.
         let resolved = resolvedContextWindow(for: model)
         let contextWindow = resolved.window
-        let policy = ContextPolicy(contextWindow: contextWindow, isUserCap: resolved.isUserCap)
+        // [T-relay-limit-profile] An explicit per-model token line disables
+        // offload here (offloadThreshold == 0): the non-lossy ladder must not
+        // shrink the request below the line and preempt the summary.
+        let policy = ContextPolicy(contextWindow: contextWindow, isUserCap: resolved.isUserCap, compactLine: autoCompactTokenLine())
 
         // Policy disables offloading for this context window tier
         if !force && policy.offloadThreshold == 0 {

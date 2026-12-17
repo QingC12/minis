@@ -25,15 +25,18 @@ struct ModelOverrides: Codable, Hashable {
     var supportsReasoning: Bool?; var maxThinkingLevel: ThinkingLevel?
     var temperature: Double?; var topP: Double?
     var customHeaders: [String: String]?; var extraBodyParams: [String: String]?
+    var autoCompactTokenLine: Int?; var autoCompactTurnLine: Int?
 
     var isEmpty: Bool {
         displayName == nil && maxOutputTokens == nil && modalityOverride == nil
             && contextWindow == nil && supportsReasoning == nil && maxThinkingLevel == nil
             && temperature == nil && topP == nil && customHeaders == nil && extraBodyParams == nil
+            && autoCompactTokenLine == nil && autoCompactTurnLine == nil
     }
     private enum CodingKeys: String, CodingKey {
         case displayName, maxOutputTokens, modalityOverride, contextWindow, supportsReasoning, maxThinkingLevel
         case temperature, topP, customHeaders, extraBodyParams
+        case autoCompactTokenLine, autoCompactTurnLine
     }
     init() {}
     init(from d: Decoder) throws {
@@ -48,6 +51,8 @@ struct ModelOverrides: Codable, Hashable {
         topP = try c.decodeIfPresent(Double.self, forKey: .topP)
         customHeaders = try c.decodeIfPresent([String: String].self, forKey: .customHeaders)
         extraBodyParams = try c.decodeIfPresent([String: String].self, forKey: .extraBodyParams)
+        autoCompactTokenLine = try c.decodeIfPresent(Int.self, forKey: .autoCompactTokenLine)
+        autoCompactTurnLine = try c.decodeIfPresent(Int.self, forKey: .autoCompactTurnLine)
     }
     func encode(to e: Encoder) throws {
         var c = e.container(keyedBy: CodingKeys.self)
@@ -61,6 +66,8 @@ struct ModelOverrides: Codable, Hashable {
         try c.encodeIfPresent(topP, forKey: .topP)
         try c.encodeIfPresent(customHeaders, forKey: .customHeaders)
         try c.encodeIfPresent(extraBodyParams, forKey: .extraBodyParams)
+        try c.encodeIfPresent(autoCompactTokenLine, forKey: .autoCompactTokenLine)
+        try c.encodeIfPresent(autoCompactTurnLine, forKey: .autoCompactTurnLine)
     }
 }
 
@@ -76,7 +83,8 @@ let o = try! dec.decode(ModelOverrides.self, from: old.data(using: .utf8)!)
 ck("decoded without throwing", true)
 ck("existing fields intact", o.displayName == "My Model" && o.maxOutputTokens == 4096 && o.supportsReasoning == true)
 ck("maxThinkingLevel intact", o.maxThinkingLevel == .high)
-ck("new fields are nil", o.temperature == nil && o.topP == nil && o.customHeaders == nil && o.extraBodyParams == nil)
+ck("new fields are nil", o.temperature == nil && o.topP == nil && o.customHeaders == nil && o.extraBodyParams == nil
+   && o.autoCompactTokenLine == nil && o.autoCompactTurnLine == nil)
 
 print("\n[2] Unset entry re-encodes byte-identically to before the change")
 var empty = ModelOverrides()
@@ -104,6 +112,7 @@ full.displayName = "N"; full.maxOutputTokens = 1; full.contextWindow = 2
 full.supportsReasoning = false; full.maxThinkingLevel = .low
 full.temperature = 0.25; full.topP = 0.8
 full.customHeaders = ["A": "1", "B": "2"]; full.extraBodyParams = ["p": "q"]
+full.autoCompactTokenLine = 250_000; full.autoCompactTurnLine = 0
 let rt = try! dec.decode(ModelOverrides.self, from: try! enc.encode(full))
 ck("round-trips equal", rt == full)
 ck("temperature preserved exactly", rt.temperature == 0.25)
@@ -146,6 +155,16 @@ if src.isEmpty {
        && src.contains("encodeIfPresent(extraBodyParams, forKey: .extraBodyParams)"))
     ck("memberwise init extended so existing callers still compile",
        src.contains("temperature: Double? = nil") && src.contains("extraBodyParams: [String: String]? = nil"))
+    for f in ["var autoCompactTokenLine: Int?", "var autoCompactTurnLine: Int?"] {
+        ck("relay line declared: \(f)", src.contains(f))
+    }
+    ck("relay lines covered by isEmpty",
+       src.contains("&& autoCompactTokenLine == nil") && src.contains("&& autoCompactTurnLine == nil"))
+    ck("relay lines use decodeIfPresent / encodeIfPresent",
+       src.contains("decodeIfPresent(Int.self, forKey: .autoCompactTokenLine)")
+       && src.contains("decodeIfPresent(Int.self, forKey: .autoCompactTurnLine)")
+       && src.contains("encodeIfPresent(autoCompactTokenLine, forKey: .autoCompactTokenLine)")
+       && src.contains("encodeIfPresent(autoCompactTurnLine, forKey: .autoCompactTurnLine)"))
 }
 
 // ───────────────────────────────────────────────────────────────────────────
@@ -192,6 +211,8 @@ func exportOverrides(_ o: ModelOverrides) -> [String: Any]? {
     if let tp = o.topP { d["topP"] = tp }
     if let ch = o.customHeaders, !ch.isEmpty { d["customHeaders"] = ch }
     if let eb = o.extraBodyParams, !eb.isEmpty { d["extraBodyParams"] = eb }
+    if let tl = o.autoCompactTokenLine { d["autoCompactTokenLine"] = tl }
+    if let tr = o.autoCompactTurnLine { d["autoCompactTurnLine"] = tr }
     return d
 }
 
@@ -210,6 +231,8 @@ func importOverrides(_ d: [String: Any]?) -> ModelOverrides {
     o.topP = d["topP"] as? Double
     o.customHeaders = d["customHeaders"] as? [String: String]
     o.extraBodyParams = d["extraBodyParams"] as? [String: String]
+    o.autoCompactTokenLine = d["autoCompactTokenLine"] as? Int
+    o.autoCompactTurnLine = d["autoCompactTurnLine"] as? Int
     return o
 }
 
@@ -232,6 +255,8 @@ exported.temperature = 0.35
 exported.topP = 0.95
 exported.customHeaders = ["X-Relay-Tenant": "acme", "X-Trace": "on"]
 exported.extraBodyParams = ["enable_thinking": "true", "seed": "7"]
+exported.autoCompactTokenLine = 250_000
+exported.autoCompactTurnLine = 0
 
 let roundTripped = exportImport(exported)
 ck("displayName survives", roundTripped.displayName == exported.displayName)
@@ -245,6 +270,8 @@ ck("temperature survives exactly", roundTripped.temperature == 0.35)
 ck("topP survives exactly", roundTripped.topP == 0.95)
 ck("customHeaders survive, all keys", roundTripped.customHeaders == exported.customHeaders)
 ck("extraBodyParams survive, all keys", roundTripped.extraBodyParams == exported.extraBodyParams)
+ck("autoCompactTokenLine survives", roundTripped.autoCompactTokenLine == 250_000)
+ck("autoCompactTurnLine 0 survives as 0, not nil", roundTripped.autoCompactTurnLine == 0)
 
 print("\n[8] Partial and empty override objects restore exactly what was present")
 
@@ -255,7 +282,8 @@ for (name, mutate) in [("modalityOverride only", { (m: inout ModelOverrides) in 
                        ("supportsReasoning=false only", { m in m.supportsReasoning = false }),
                        ("maxThinkingLevel only", { m in m.maxThinkingLevel = .low }),
                        ("temperature only", { m in m.temperature = 0 }),
-                       ("extraBodyParams only", { m in m.extraBodyParams = ["k": "v"] })] {
+                       ("extraBodyParams only", { m in m.extraBodyParams = ["k": "v"] }),
+                       ("autoCompactTokenLine only", { m in m.autoCompactTokenLine = 250_000 })] {
     var only = ModelOverrides(); mutate(&only)
     ck("\(name): round-trips equal", exportImport(only) == only)
 }
@@ -292,11 +320,12 @@ print("\n[9] Field coverage: what the two hand-written lists actually carry")
 // independently, and diff.
 let allOverrideFields = ["displayName", "maxOutputTokens", "modalityOverride", "contextWindow",
                          "supportsReasoning", "maxThinkingLevel",
-                         "temperature", "topP", "customHeaders", "extraBodyParams"]
+                         "temperature", "topP", "customHeaders", "extraBodyParams",
+                         "autoCompactTokenLine", "autoCompactTurnLine"]
 let exportedKeys = Set(exportOverrides(exported)!.keys)
 let carried = allOverrideFields.filter { exportedKeys.contains($0) }
 let dropped = allOverrideFields.filter { !exportedKeys.contains($0) }
-ck("ALL ten fields are carried by provider export", carried.count == allOverrideFields.count)
+ck("ALL twelve fields are carried by provider export", carried.count == allOverrideFields.count)
 ck("no field is dropped", dropped.isEmpty)
 
 // `maxThinkingLevel` is a full member of ModelOverrides (ModelEntry.swift:29),
@@ -344,7 +373,8 @@ if storeSrc.isEmpty {
               "o[\"modalityOverride\"] = mod.rawValue", "o[\"contextWindow\"] = ctx",
               "o[\"supportsReasoning\"] = sr", "o[\"maxThinkingLevel\"] = mtl.rawValue",
               "o[\"temperature\"] = temp",
-              "o[\"topP\"] = tp", "o[\"customHeaders\"] = ch", "o[\"extraBodyParams\"] = eb"] {
+              "o[\"topP\"] = tp", "o[\"customHeaders\"] = ch", "o[\"extraBodyParams\"] = eb",
+              "o[\"autoCompactTokenLine\"] = tl", "o[\"autoCompactTurnLine\"] = tr"] {
         ck("export writes \(f)", storeSrc.contains(f))
     }
     ck("export skips the whole object when there are no overrides",
@@ -360,7 +390,9 @@ if storeSrc.isEmpty {
               "overrides.temperature = o[\"temperature\"] as? Double",
               "overrides.topP = o[\"topP\"] as? Double",
               "overrides.customHeaders = o[\"customHeaders\"] as? [String: String]",
-              "overrides.extraBodyParams = o[\"extraBodyParams\"] as? [String: String]"] {
+              "overrides.extraBodyParams = o[\"extraBodyParams\"] as? [String: String]",
+              "overrides.autoCompactTokenLine = o[\"autoCompactTokenLine\"] as? Int",
+              "overrides.autoCompactTurnLine = o[\"autoCompactTurnLine\"] as? Int"] {
         ck("import reads \(f.prefix(46))…", storeSrc.contains(f))
     }
     ck("modalityOverride is decoded from its Int rawValue",
@@ -397,7 +429,7 @@ if storeSrc.isEmpty {
        exportKeys.subtracting(importKeys).isEmpty)
     ck("…and the import reads nothing the export never writes",
        importKeys.subtracting(exportKeys).isEmpty)
-    ck("both lists carry all ten expected fields", exportKeys == Set(allOverrideFields))
+    ck("both lists carry all twelve expected fields", exportKeys == Set(allOverrideFields))
     ck("the thinking ceiling is read back as a level id, unknown values staying nil",
        storeSrc.contains("ThinkingLevel(rawValue: $0.lowercased())"))
     // The note that records WHY hand-enumeration is dangerous must survive.

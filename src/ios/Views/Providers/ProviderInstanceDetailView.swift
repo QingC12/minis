@@ -1734,6 +1734,9 @@ struct ModelEntryDetailSheet: View {
     @State private var contextWindowText: String = ""
     @State private var supportsThinking: Bool = false
     @State private var maxTokensText: String = ""
+    /// [T-relay-limit-profile] Per-model relay auto-compact lines.
+    @State private var tokenCompactLineText: String = ""
+    @State private var turnCompactLineText: String = ""
     /// [T-ios-model-quick-test] Presents the modality-matched Quick Test sheet.
     @State private var showQuickTest: Bool = false
     @State private var showForceThinkingAlert: Bool = false
@@ -1855,6 +1858,31 @@ struct ModelEntryDetailSheet: View {
                     } footer: {
                         Text(AppLocalized("Leave Context Window empty to use auto-detected value. Leave Max Output Tokens empty to follow the provider default."))
                     }
+                }
+
+                // [T-relay-limit-profile] Per-model relay limits: switching the
+                // active model switches the auto-compaction rule with it.
+                Section {
+                    HStack {
+                        Text(AppLocalized("Token Compact Line"))
+                        Spacer()
+                        TextField("250000", text: $tokenCompactLineText)
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.trailing)
+                            .frame(maxWidth: 120)
+                    }
+                    HStack {
+                        Text(AppLocalized("Turn Compact Line"))
+                        Spacer()
+                        TextField("90", text: $turnCompactLineText)
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.trailing)
+                            .frame(maxWidth: 120)
+                    }
+                } header: {
+                    Text(AppLocalized("Relay Limits"))
+                } footer: {
+                    Text(AppLocalized("Token Compact Line: auto-compact when estimated tokens reach it (empty: follow the context window policy). Turn Compact Line: agent-loop turns before auto-compact (empty: 90, 0: off)."))
                 }
 
                 Section {
@@ -2085,6 +2113,9 @@ struct ModelEntryDetailSheet: View {
         } else {
             maxTokensText = ""
         }
+        // [T-relay-limit-profile] Empty text = no override (nil).
+        tokenCompactLineText = entry.overrides.autoCompactTokenLine.map(String.init) ?? ""
+        turnCompactLineText = entry.overrides.autoCompactTurnLine.map(String.init) ?? ""
     }
 
     private func resetToDefault() {
@@ -2096,6 +2127,8 @@ struct ModelEntryDetailSheet: View {
         displayName = base.displayName
         supportsThinking = base.supportsReasoning ?? false
         maxTokensText = ""
+        tokenCompactLineText = ""
+        turnCompactLineText = ""
         if let ctx = base.contextWindow {
             contextWindowText = "\(ctx)"
         } else {
@@ -2201,6 +2234,13 @@ struct ModelEntryDetailSheet: View {
         // Filled → record it, even when equal to the current auto value. Empty → nil,
         // which is the documented way back to auto-detection.
         newOverrides.contextWindow = typedContextWindow
+
+        // [T-relay-limit-profile] Per-model relay lines: empty = nil (policy
+        // default), 0 for the turn line = turn rule off for this model.
+        let trimmedTokenLine = tokenCompactLineText.trimmingCharacters(in: .whitespaces)
+        newOverrides.autoCompactTokenLine = trimmedTokenLine.isEmpty ? nil : Int(trimmedTokenLine)
+        let trimmedTurnLine = turnCompactLineText.trimmingCharacters(in: .whitespaces)
+        newOverrides.autoCompactTurnLine = trimmedTurnLine.isEmpty ? nil : Int(trimmedTurnLine)
 
         let baselineThinking = entry.model.supportsReasoning ?? false
         if supportsThinking != baselineThinking || entry.overrides.supportsReasoning != nil {

@@ -439,4 +439,38 @@ final class ContextPolicyTests: XCTestCase {
         XCTAssertEqual(ContextPolicy.agentLoopTurns(in: msgs), 2)
         XCTAssertEqual(ContextPolicy.agentLoopTurns(in: []), 0)
     }
+
+    // MARK: - [T-relay-limit-profile] Per-model relay limit lines
+
+    /// An explicit token line replaces the tier table and disables silent
+    /// offload, so the request reaches the line and the summary runs.
+    func testExplicitTokenLine_compactsAtLine_offloadDisabled() {
+        let policy = ContextPolicy(contextWindow: 270_000, compactLine: 250_000)
+        XCTAssertEqual(policy.compactThreshold, 250_000)
+        XCTAssertEqual(policy.offloadThreshold, 0)
+        XCTAssertFalse(policy.exhaustedOnly)
+        XCTAssertTrue(policy.manualCompactAllowed)
+        XCTAssertEqual(policy.check(estimatedTokens: 249_999, contextWindow: 270_000), .ok)
+        XCTAssertEqual(policy.check(estimatedTokens: 250_000, contextWindow: 270_000), .needsCompact)
+        XCTAssertFalse(policy.shouldOffload(estimatedTokens: 260_000))
+    }
+
+    /// nil / 0 keep the existing window-policy behaviour.
+    func testExplicitTokenLine_absentOrZero_fallsBackToTier() {
+        let auto = ContextPolicy(contextWindow: 200_000)
+        let nilLine = ContextPolicy(contextWindow: 200_000, compactLine: nil)
+        let zeroLine = ContextPolicy(contextWindow: 200_000, compactLine: 0)
+        XCTAssertEqual(nilLine.compactThreshold, auto.compactThreshold)
+        XCTAssertEqual(zeroLine.compactThreshold, auto.compactThreshold)
+        XCTAssertEqual(zeroLine.offloadThreshold, auto.offloadThreshold)
+    }
+
+    /// The per-model turn line: > 0 overrides the default, 0 turns the rule
+    /// off, nil keeps the global 90.
+    func testTurnBudget_perModelLine() {
+        XCTAssertFalse(ContextPolicy.turnBudgetExceeded(agentLoopTurns: 500, line: 0))
+        XCTAssertFalse(ContextPolicy.turnBudgetExceeded(agentLoopTurns: 49, line: 50))
+        XCTAssertTrue(ContextPolicy.turnBudgetExceeded(agentLoopTurns: 50, line: 50))
+        XCTAssertTrue(ContextPolicy.turnBudgetExceeded(agentLoopTurns: 90, line: ContextPolicy.agentLoopCompactLine))
+    }
 }

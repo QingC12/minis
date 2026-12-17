@@ -61,6 +61,21 @@ struct ModelOverrides: Codable, Hashable, Sendable {
     /// coercing on the way out and widening this to a JSON value type.
     var extraBodyParams: [String: String]?
 
+    // MARK: - [T-relay-limit-profile] Per-model relay limit lines
+    //
+    // Relays differ: some cap a conversation at a fixed number of agent-loop
+    // turns (100-turn relays), others cap total tokens below the model's
+    // native window (270K total, compact at 250K). Both are stored per model
+    // so switching the active model switches the rule with it.
+
+    /// Explicit token compaction line (measured tokens). nil / <= 0 = derive
+    /// the line from the context-window policy (existing behaviour).
+    var autoCompactTokenLine: Int?
+
+    /// Outbound agent-loop turn line. nil = the global default (90);
+    /// 0 = turn rule off for this model; > 0 = compact at that count.
+    var autoCompactTurnLine: Int?
+
     init(displayName: String? = nil,
          maxOutputTokens: Int? = nil,
          modalityOverride: ModelModality? = nil,
@@ -70,7 +85,9 @@ struct ModelOverrides: Codable, Hashable, Sendable {
          temperature: Double? = nil,
          topP: Double? = nil,
          customHeaders: [String: String]? = nil,
-         extraBodyParams: [String: String]? = nil) {
+         extraBodyParams: [String: String]? = nil,
+         autoCompactTokenLine: Int? = nil,
+         autoCompactTurnLine: Int? = nil) {
         self.displayName = displayName
         self.maxOutputTokens = maxOutputTokens
         self.modalityOverride = modalityOverride
@@ -81,6 +98,8 @@ struct ModelOverrides: Codable, Hashable, Sendable {
         self.topP = topP
         self.customHeaders = customHeaders
         self.extraBodyParams = extraBodyParams
+        self.autoCompactTokenLine = autoCompactTokenLine
+        self.autoCompactTurnLine = autoCompactTurnLine
     }
 
     /// True when the user has not set any override.
@@ -95,6 +114,8 @@ struct ModelOverrides: Codable, Hashable, Sendable {
             && topP == nil
             && customHeaders == nil
             && extraBodyParams == nil
+            && autoCompactTokenLine == nil
+            && autoCompactTurnLine == nil
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -102,6 +123,8 @@ struct ModelOverrides: Codable, Hashable, Sendable {
         // [T-model-custom-params] Additive: an older payload simply lacks
         // these keys and decodes them as nil.
         case temperature, topP, customHeaders, extraBodyParams
+        // [T-relay-limit-profile] Additive too.
+        case autoCompactTokenLine, autoCompactTurnLine
     }
 
     init(from decoder: Decoder) throws {
@@ -124,6 +147,9 @@ struct ModelOverrides: Codable, Hashable, Sendable {
         self.topP = try container.decodeIfPresent(Double.self, forKey: .topP)
         self.customHeaders = try container.decodeIfPresent([String: String].self, forKey: .customHeaders)
         self.extraBodyParams = try container.decodeIfPresent([String: String].self, forKey: .extraBodyParams)
+        // [T-relay-limit-profile] Same additive contract: absent keys stay nil.
+        self.autoCompactTokenLine = try container.decodeIfPresent(Int.self, forKey: .autoCompactTokenLine)
+        self.autoCompactTurnLine = try container.decodeIfPresent(Int.self, forKey: .autoCompactTurnLine)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -141,6 +167,10 @@ struct ModelOverrides: Codable, Hashable, Sendable {
         try container.encodeIfPresent(topP, forKey: .topP)
         try container.encodeIfPresent(customHeaders, forKey: .customHeaders)
         try container.encodeIfPresent(extraBodyParams, forKey: .extraBodyParams)
+        // [T-relay-limit-profile] encodeIfPresent: an entry without relay
+        // lines serialises byte-identically to before this change.
+        try container.encodeIfPresent(autoCompactTokenLine, forKey: .autoCompactTokenLine)
+        try container.encodeIfPresent(autoCompactTurnLine, forKey: .autoCompactTurnLine)
     }
 }
 

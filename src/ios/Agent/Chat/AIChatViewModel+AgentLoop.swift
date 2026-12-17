@@ -888,7 +888,7 @@ extension AIChatViewModel {
                     // long single-turn run would compact once, be flagged
                     // "no progress", and then hit the relay cap at 180 turns.
                     let turnsBefore = ContextPolicy.agentLoopTurns(in: effectiveAgentHistoryUncounted())
-                    logger.info("[Context] In-loop near capacity — auto-compacting (\(compactionsThisLoop)/\(Self.maxInLoopCompactions)) turnCount=\(turnCount) measured=\(sizeBefore) agentLoopTurns=\(turnsBefore)/\(ContextPolicy.agentLoopCompactLine)")
+                    logger.info("[Context] In-loop near capacity — auto-compacting (\(compactionsThisLoop)/\(Self.maxInLoopCompactions)) turnCount=\(turnCount) measured=\(sizeBefore) agentLoopTurns=\(turnsBefore)/\(autoCompactTurnLine())")
                     let markerBefore = cachedLatestMarker?.id
                     await compactBefore(anchorId, allowDuringProcessing: true)
                     // [T-ctx-trim-ladder] Bring what the summary kept down to
