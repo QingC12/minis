@@ -421,6 +421,21 @@ struct ContextTierCrossingTracker: Equatable {
 /// Short token counts ("850", "1.2k", "124k") — the one formatter shared by
 /// the message-footer usage capsule and the composer usage line, so the two
 /// can never disagree on rounding.
+/// [T-reply-usage-footer] Settings key + default for the always-visible
+/// Chinese usage + speed line under each finished reply. ON by default; when
+/// OFF the footer keeps the old behavior (tap the bottom of a reply to reveal
+/// the usage capsule + completion clock).
+enum ReplyUsageDisplay {
+    static let key = "chat.showReplyUsage"
+    static let defaultValue = true
+
+    /// Non-reactive read for UIKit/coordinator code paths (SwiftUI views use
+    /// `@AppStorage(ReplyUsageDisplay.key)` so a toggle updates them live).
+    static var isEnabled: Bool {
+        (UserDefaults.standard.object(forKey: key) as? Bool) ?? defaultValue
+    }
+}
+
 enum TokenCountFormatter {
     static func short(_ count: Int) -> String {
         if count >= 1000 {
@@ -467,8 +482,62 @@ struct TokenUsage {
     var cacheReported: Bool = false
     /// [T-usage-metrics] Some usage arrived for this request at all.
     var usageReceived: Bool = false
+    /// [T-reply-usage-footer] Whole-reply totals across every request of the
+    /// turn (reasoning + tool rounds), and the wall-clock time those requests
+    /// streamed for. The request-scoped fields above keep describing the LAST
+    /// request (context glow / calibration rely on that); these carry what
+    /// the footer's Chinese usage + speed line shows under a finished reply.
+    /// 0 = not recorded (older rows) — the footer falls back to the request
+    /// numbers and omits speed.
+    var turnInputTokens: Int = 0
+    var turnOutputTokens: Int = 0
+    var turnCacheReadTokens: Int = 0
+    var turnCacheWriteTokens: Int = 0
+    var turnDurationMs: Int = 0
     /// [T-usage-metrics] Field-by-field merge state behind the values above.
     var wire = UsageMergeState()
+
+    /// [T-reply-usage-footer] True when this row carries whole-reply totals.
+    var hasTurnTotals: Bool {
+        turnInputTokens > 0 || turnOutputTokens > 0 || turnCacheReadTokens > 0
+            || turnCacheWriteTokens > 0 || turnDurationMs > 0
+    }
+
+    /// [T-reply-usage-footer] Per-reply token counts: the whole-reply totals
+    /// when recorded, otherwise this request's own numbers (old rows).
+    var replyTotals: (input: Int, output: Int, cacheRead: Int, cacheWrite: Int) {
+        if hasTurnTotals {
+            return (turnInputTokens, turnOutputTokens, turnCacheReadTokens, turnCacheWriteTokens)
+        }
+        return (inputTokens, outputTokens, cacheReadTokens, cacheCreationTokens)
+    }
+
+    /// [T-reply-usage-footer] Output tokens per second for this reply:
+    /// total output ÷ total stream time of the reply (includes wait for the
+    /// first token, matching the session "Output Speed" definition). nil when
+    /// no timing was recorded.
+    var replyTokensPerSecond: Double? {
+        guard turnDurationMs > 0 else { return nil }
+        let out = replyTotals.output
+        guard out > 0 else { return nil }
+        return Double(out) / (Double(turnDurationMs) / 1000.0)
+    }
+
+    /// [T-reply-usage-footer] The Chinese one-line summary shown under a
+    /// finished reply: 输入 / 输出 / 缓存读 / 缓存写 / 上下文 / 速度.
+    var replyUsageSummaryText: String {
+        let t = replyTotals
+        var parts: [String] = []
+        parts.append("输入 \(TokenCountFormatter.short(t.input))")
+        parts.append("输出 \(TokenCountFormatter.short(t.output))")
+        if t.cacheRead > 0 { parts.append("缓存读 \(TokenCountFormatter.short(t.cacheRead))") }
+        if t.cacheWrite > 0 { parts.append("缓存写 \(TokenCountFormatter.short(t.cacheWrite))") }
+        if latestContextTokens > 0 { parts.append("上下文 \(TokenCountFormatter.short(latestContextTokens))") }
+        if let speed = replyTokensPerSecond {
+            parts.append(String(format: "速度 %.1f token/秒", speed))
+        }
+        return parts.joined(separator: " · ")
+    }
 
     mutating func add(_ u: LLMUsage) {
         // [T-usage-metrics] Merge per field (USAGE_METRICS_SPEC §3, UsageMergeState):

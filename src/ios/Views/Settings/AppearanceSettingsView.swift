@@ -230,6 +230,9 @@ struct AppearanceSettingsView: View {
     /// toggled OFF keep their stored false; users who never opened the
     /// toggle get the new ON default via @AppStorage's fallback.
     @AppStorage("chat.autoFocusAfterReply") private var autoFocusAfterReply: Bool = true
+    /// [T-reply-usage-footer] Always show token usage + speed under each
+    /// finished reply. ON by default; OFF restores tap-to-reveal.
+    @AppStorage(ReplyUsageDisplay.key) private var showReplyUsage: Bool = ReplyUsageDisplay.defaultValue
     /// [T-stop-confirm] Ask before the composer's stop button stops a running
     /// task. Read by ChatSendButton through `StopConfirmPolicy.settingsKey`;
     /// [T-stop-mode-longpress] OFF by default, also set from the stop button's long-press.
@@ -431,6 +434,18 @@ struct AppearanceSettingsView: View {
                 Text("Confirm Before Stopping")
             } footer: {
                 Text("Ask for confirmation when you tap the stop button while a task is running, so an accidental tap does not end a long run. Off by default. You can also long-press the stop button to switch.")
+            }
+
+            Section {
+                Toggle(AppLocalized("Show Usage and Speed Below Replies"), isOn: $showReplyUsage)
+                    .onChange(of: showReplyUsage) { _ in
+                        // Re-lay out an open chat (iPad split view) right away.
+                        NotificationCenter.default.post(name: .messageListNeedsResnapshot, object: nil)
+                    }
+            } header: {
+                Text("Reply Usage and Speed")
+            } footer: {
+                Text("When on, every finished reply shows its token usage and output speed below it in Chinese, always visible. When off, tap the bottom of a reply to reveal them (the previous behavior). On by default.")
             }
 
             Section {

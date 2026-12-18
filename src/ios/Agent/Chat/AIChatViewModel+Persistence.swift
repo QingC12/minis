@@ -1667,7 +1667,13 @@ extension AIChatViewModel {
                 // and its reasoning share.
                 reasoningTokens: $0.reasoningTokens,
                 cacheReported: $0.cacheReported,
-                scope: "request"
+                scope: "request",
+                // [T-reply-usage-footer] Whole-reply totals + stream time.
+                turnInputTokens: $0.hasTurnTotals ? $0.turnInputTokens : nil,
+                turnOutputTokens: $0.hasTurnTotals ? $0.turnOutputTokens : nil,
+                turnCacheReadTokens: $0.hasTurnTotals ? $0.turnCacheReadTokens : nil,
+                turnCacheWriteTokens: $0.hasTurnTotals ? $0.turnCacheWriteTokens : nil,
+                turnDurationMs: $0.turnDurationMs > 0 ? $0.turnDurationMs : nil
             )
         }
 

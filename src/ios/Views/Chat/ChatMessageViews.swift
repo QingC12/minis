@@ -241,6 +241,13 @@ struct ChatMessageRow: View {
     var browserPool: BrowserTabPool?
     var toolSnapshots: [ToolSnapshotItem] = []
     @State private var showUsage = false
+    /// [T-reply-usage-footer] ON by default: always-visible Chinese usage +
+    /// speed line under a finished reply. OFF: the old tap-to-reveal capsule.
+    @AppStorage(ReplyUsageDisplay.key) private var showReplyUsage = ReplyUsageDisplay.defaultValue
+    /// [T-reply-usage-footer] Auto line renders once the reply finished.
+    private var autoShowsReplyUsage: Bool {
+        showReplyUsage && message.usage != nil && message.completedAt != nil
+    }
     @State private var showCompactSummary = false
     /// [T-ios-delete-from-message] Confirmation gate for the suffix delete.
     @State private var showDeleteFromConfirm = false
@@ -626,13 +633,22 @@ struct ChatMessageRow: View {
             // [T-retry-log-sheet] The "↻ N" interrupt badge is gone (in step
             // with BridgedAssistantFooterV3): retries show as a marker in the
             // typing row, only while one is under way.
-            if showUsage {
-                HStack(spacing: 6) {
+            if showUsage || autoShowsReplyUsage {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
                     if let usage = message.usage {
-                        usageCapsule(usage)
-                            .opacity(usageContentVisible ? 1 : 0)
+                        if autoShowsReplyUsage {
+                            // [T-reply-usage-footer] Always-visible Chinese
+                            // usage + speed summary.
+                            Text(usage.replyUsageSummaryText)
+                                .font(.system(size: 10, design: .monospaced))
+                                .foregroundStyle(ChatColors.tertiaryText)
+                                .fixedSize(horizontal: false, vertical: true)
+                        } else {
+                            usageCapsule(usage)
+                                .opacity(usageContentVisible ? 1 : 0)
+                        }
                     }
-                    Spacer()
+                    Spacer(minLength: 4)
                     // [T-usage-capsule-time] Right-aligned, outside the
                     // capsule. Kept byte-for-byte in step with the SAME row in
                     // BridgedAssistantFooterV3 (CollectionViewMessageListV3),
@@ -640,11 +656,12 @@ struct ChatMessageRow: View {
                     // this one only ever draws user / compactDivider /
                     // systemInfo rows. Editing one without the other is how
                     // the clock shipped twice without ever being on screen.
-                    if showUsage, let completedAt = message.completedAt {
+                    if let completedAt = message.completedAt {
                         Text(CompletedAtFormat.string(from: completedAt))
                             .font(.system(size: 10, design: .monospaced))
                             .foregroundStyle(ChatColors.tertiaryText)
-                            .opacity(usageContentVisible ? 1 : 0)
+                            .fixedSize()
+                            .opacity(autoShowsReplyUsage ? 1 : (usageContentVisible ? 1 : 0))
                     }
                 }
             }

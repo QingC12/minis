@@ -26,6 +26,9 @@ struct BridgedAssistantFooterV3: View {
     var retryLogKey: String
     @ObservedObject private var retryLog = RetryLogStore.shared
     @State private var showRetryLog = false
+    /// [T-reply-usage-footer] ON by default: a finished reply always shows its
+    /// Chinese usage + speed line below it. OFF: the old tap-to-reveal capsule.
+    @AppStorage(ReplyUsageDisplay.key) private var showReplyUsage = ReplyUsageDisplay.defaultValue
     /// [T-in-chat-search] Highlights for the error line; "Search in Chat".
     @Environment(\.chatSearchHighlights) private var searchHighlights
 
@@ -37,6 +40,17 @@ struct BridgedAssistantFooterV3: View {
         bridge.isActiveMessage && message.shouldShowTypingIndicator
     }
 
+    /// [T-reply-usage-footer] Always-on Chinese usage + speed line: setting on,
+    /// reply finished (both usage and completion clock present).
+    private var autoShowsReplyUsage: Bool {
+        showReplyUsage && message.usage != nil && message.completedAt != nil
+    }
+
+    /// Whether the usage/time row renders at all (auto line or tap-revealed).
+    private var showsUsageRow: Bool {
+        bridge.showUsage || autoShowsReplyUsage
+    }
+
     /// True when any of the footer's conditional sections will actually
     /// render. When false the footer should collapse to zero height so it
     /// doesn't insert a phantom 4pt gap between the last assistant block
@@ -45,8 +59,7 @@ struct BridgedAssistantFooterV3: View {
         let showTyping = showsTypingIndicator
         let showError = message.error != nil
         let showResume = bridge.canResume && message.error == nil
-        let showUsageRow = bridge.showUsage
-        return showTyping || showError || showResume || showUsageRow
+        return showTyping || showError || showResume || showsUsageRow
     }
 
     var body: some View {
@@ -80,13 +93,19 @@ struct BridgedAssistantFooterV3: View {
             }
 
             // Token usage
-            if bridge.showUsage {
-                HStack(spacing: 6) {
+            if showsUsageRow {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
                     if let usage = message.usage {
-                        usageCapsule(usage)
-                            .opacity(bridge.usageContentVisible ? 1 : 0)
+                        if autoShowsReplyUsage {
+                            // [T-reply-usage-footer] Always-visible Chinese
+                            // summary: 输入 / 输出 / 缓存读 / 缓存写 / 上下文 / 速度.
+                            replyUsageLine(usage)
+                        } else {
+                            usageCapsule(usage)
+                                .opacity(bridge.usageContentVisible ? 1 : 0)
+                        }
                     }
-                    Spacer()
+                    Spacer(minLength: 4)
                     // [T-usage-capsule-time] The completion clock sits at the
                     // far RIGHT of the row, on its own — not inside the usage
                     // capsule. It answers a different question ("when did this
@@ -96,13 +115,14 @@ struct BridgedAssistantFooterV3: View {
                     // reply. Anchored past the Spacer it lines up down the
                     // whole conversation and stays readable as a column.
                     //
-                    // Gated on showUsage too, so it reveals and hides with the
-                    // capsule rather than lingering on its own after a tap.
-                    if bridge.showUsage, let completedAt = message.completedAt {
+                    // [T-reply-usage-footer] Auto line is always visible; the
+                    // tap-revealed capsule still fades with usageContentVisible.
+                    if let completedAt = message.completedAt {
                         Text(CompletedAtFormat.string(from: completedAt))
                             .font(.system(size: 10, design: .monospaced))
                             .foregroundStyle(ChatColors.tertiaryText)
-                            .opacity(bridge.usageContentVisible ? 1 : 0)
+                            .fixedSize()
+                            .opacity(autoShowsReplyUsage ? 1 : (bridge.usageContentVisible ? 1 : 0))
                     }
                 }
             }
@@ -258,6 +278,17 @@ struct BridgedAssistantFooterV3: View {
         .background(Color.orange.opacity(0.08)).clipShape(RoundedRectangle(cornerRadius: 10))
     }
 
+
+    /// [T-reply-usage-footer] Always-visible Chinese usage + speed line under
+    /// a finished reply. Wraps instead of truncating on narrow screens.
+    @ViewBuilder
+    private func replyUsageLine(_ usage: TokenUsage) -> some View {
+        Text(usage.replyUsageSummaryText)
+            .font(.system(size: 10, design: .monospaced))
+            .foregroundStyle(ChatColors.tertiaryText)
+            .fixedSize(horizontal: false, vertical: true)
+            .transition(.opacity)
+    }
 
     @ViewBuilder
     private func usageCapsule(_ usage: TokenUsage) -> some View {

@@ -639,6 +639,15 @@ struct StoredTokenUsage: Codable, Hashable {
     /// True on a row copied by duplicating / forking a session: the usage page
     /// skips it so the same tokens are not counted twice.
     var copied: Bool? = nil
+    /// [T-reply-usage-footer] Whole-reply totals + stream duration (ms) for
+    /// the footer's Chinese usage/speed line. Optional so older rows decode
+    /// as nil and older builds / Android (ignoreUnknownKeys) skip them; the
+    /// whole struct travels as one JSON string, so no column or sync change.
+    var turnInputTokens: Int? = nil
+    var turnOutputTokens: Int? = nil
+    var turnCacheReadTokens: Int? = nil
+    var turnCacheWriteTokens: Int? = nil
+    var turnDurationMs: Int? = nil
 
     /// [T-usage-metrics] The same usage with `copied: true`; every other key
     /// is kept, so a copy of a copy stays marked.

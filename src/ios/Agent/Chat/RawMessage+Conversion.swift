@@ -348,7 +348,13 @@ extension RawMessage {
                 estimatedRequestTokens: usage.estimatedRequestTokens ?? 0,
                 estimatedFixedTokens: usage.estimatedFixedTokens ?? 0,
                 calibrationModelId: usage.calibrationModelId,
-                estimatorVersion: usage.estimatorVersion ?? 0
+                estimatorVersion: usage.estimatorVersion ?? 0,
+                // [T-reply-usage-footer] Whole-reply totals + stream time.
+                turnInputTokens: usage.turnInputTokens ?? 0,
+                turnOutputTokens: usage.turnOutputTokens ?? 0,
+                turnCacheReadTokens: usage.turnCacheReadTokens ?? 0,
+                turnCacheWriteTokens: usage.turnCacheWriteTokens ?? 0,
+                turnDurationMs: usage.turnDurationMs ?? 0
             )
             // [T-usage-capsule-time] Restore the completion clock from the row
             // rather than stamping Date() here — this runs on RELOAD, so a

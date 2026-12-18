@@ -178,6 +178,11 @@ extension CollectionViewMessageListV3.Coordinator {
             let isActiveMessage: Bool
             let canResume: Bool
             let showUsage: Bool
+            /// [T-reply-usage-footer] The always-visible Chinese usage + speed
+            /// line appears when the reply finishes (usage + completedAt) and
+            /// the setting is on — the footer grows then, so the cached height
+            /// must be dropped on that edge too.
+            let showsReplyUsage: Bool
             let hasRetryRow: Bool
             // [T-ios-first-block-footer-gap] The typing indicator's OTHER
             // input. This shape once tracked only `isActiveMessage`, so when
@@ -197,6 +202,8 @@ extension CollectionViewMessageListV3.Coordinator {
                 isActiveMessage = bridge.isActiveMessage
                 canResume = bridge.canResume
                 showUsage = bridge.showUsage
+                showsReplyUsage = ReplyUsageDisplay.isEnabled
+                    && message.usage != nil && message.completedAt != nil
                 // Zero/non-zero only — see the note in updateBridge about the
                 // per-second countdown tick.
                 hasRetryRow = bridge.autoRetryAttempt != 0

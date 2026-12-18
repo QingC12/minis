@@ -1434,6 +1434,15 @@ extension ConfigRegistry {
             userDefaultsKey: "chat.autoFocusAfterReply",
             defaultValue: true
         ))
+        // [T-reply-usage-footer] Always show token usage + speed under each
+        // finished reply (Chinese labels). Mirrors the Settings toggle.
+        r.register(AppStorageBoolField(
+            path: "chat.showReplyUsage",
+            displayName: "Show usage and speed below replies",
+            description: "When ON, every finished reply shows its token usage and output speed below it. Turn OFF to restore tap-to-reveal.",
+            userDefaultsKey: ReplyUsageDisplay.key,
+            defaultValue: ReplyUsageDisplay.defaultValue
+        ))
         // Chat font sizes — both axes route through FontSettings.shared
         // so the @Published setter fires (writes UserDefaults, posts
         // .fontSettingsMessageBaseChanged for cache invalidation, and

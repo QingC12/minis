@@ -1,6 +1,75 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Show Usage and Speed Below Replies" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show Usage and Speed Below Replies"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在回复下方显示用量与速度"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在回覆下方顯示用量與速度"
+          }
+        }
+      }
+    },
+    "Reply Usage and Speed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reply Usage and Speed"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回复用量与速度"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回覆用量與速度"
+          }
+        }
+      }
+    },
+    "When on, every finished reply shows its token usage and output speed below it in Chinese, always visible. When off, tap the bottom of a reply to reveal them (the previous behavior). On by default." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When on, every finished reply shows its token usage and output speed below it in Chinese, always visible. When off, tap the bottom of a reply to reveal them (the previous behavior). On by default."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开启后，每条完成的回复下方会常驻显示中文的 token 用量与输出速度；关闭后恢复原行为，点击回复底部才展开显示。默认开启。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟後，每則完成的回覆下方會常駐顯示中文的 token 用量與輸出速度；關閉後恢復原行為，點擊回覆底部才展開顯示。預設開啟。"
+          }
+        }
+      }
+    },
     "Relay Limits" : {
       "extractionState" : "manual",
       "localizations" : {

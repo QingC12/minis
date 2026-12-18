@@ -430,6 +430,31 @@ extension AIChatViewModel {
             self.prevCommittedBlockCount = 0
         }
         var turnUsage = TokenUsage()
+        // [T-reply-usage-footer] Whole-reply totals across every request of
+        // this turn (reasoning + tool rounds) and how long those streams took.
+        // `turnUsage` is replaced per request, so the aggregate lives here and
+        // is stamped onto the usage written to the message / final DB row.
+        var turnTotalInput = 0
+        var turnTotalOutput = 0
+        var turnTotalCacheRead = 0
+        var turnTotalCacheWrite = 0
+        var turnTotalDuration: TimeInterval = 0
+        func turnUsageWithTotals(_ base: TokenUsage) -> TokenUsage {
+            var u = base
+            u.turnInputTokens = turnTotalInput
+            u.turnOutputTokens = turnTotalOutput
+            u.turnCacheReadTokens = turnTotalCacheRead
+            u.turnCacheWriteTokens = turnTotalCacheWrite
+            u.turnDurationMs = Int((turnTotalDuration * 1000).rounded())
+            return u
+        }
+        func resetTurnTotals() {
+            turnTotalInput = 0
+            turnTotalOutput = 0
+            turnTotalCacheRead = 0
+            turnTotalCacheWrite = 0
+            turnTotalDuration = 0
+        }
 
         // Log context baseline for offload diagnostics
         let estimatedTokens = estimateContextTokens()
@@ -1769,6 +1794,12 @@ extension AIChatViewModel {
                 sessionStreamDuration += iterationStreamDuration
                 sessionStreamOutputTokens += iterUsage.outputTokens
             }
+            // [T-reply-usage-footer] Whole-reply totals for this turn.
+            turnTotalInput += iterUsage.inputTokens
+            turnTotalOutput += iterUsage.outputTokens
+            turnTotalCacheRead += iterUsage.cacheReadTokens
+            turnTotalCacheWrite += iterUsage.cacheCreationTokens
+            if iterationStreamDuration > 0 { turnTotalDuration += iterationStreamDuration }
             #if DEBUG
             iterationUsage = streamResult.iterationUsage
             #endif
@@ -2108,7 +2139,7 @@ extension AIChatViewModel {
                 // it names the backup model when one took over. Passing it here
                 // (rather than letting the persist layer look up the session) is
                 // what keeps attribution correct across a silent switch.
-                if let persistedId = await persistAgentMessage(assistantMessage, tokenUsage: turnUsage, thoughtSignatures: sigMap, streamInterruptCount: interruptCount, modelEntryId: activeEntryId),
+                if let persistedId = await persistAgentMessage(assistantMessage, tokenUsage: turnUsageWithTotals(turnUsage), thoughtSignatures: sigMap, streamInterruptCount: interruptCount, modelEntryId: activeEntryId),
                    assistantAgentIdx < agentHistory.count {
                     agentHistory[assistantAgentIdx].dbMessageId = persistedId
                     // [T-error-persist-ios] Persist this turn's error state AFTER the
@@ -2134,7 +2165,7 @@ extension AIChatViewModel {
                 let endInjection = await injectQueuedPromptsAsNewTurn(
                     msgIdx: &msgIdx,
                     committedBlockCount: &committedBlockCount,
-                    turnUsage: turnUsage,
+                    turnUsage: turnUsageWithTotals(turnUsage),
                     at: .turnEnd
                 )
                 if endInjection != .none {
@@ -2149,6 +2180,7 @@ extension AIChatViewModel {
                     if msgIdx < messages.count { runMsgId = messages[msgIdx].id }
                     canResume = false
                     turnUsage = TokenUsage()
+                    resetTurnTotals()
                     continue
                 }
                 // [T-scheduled-preempt] A scheduled fire was inserted at a tool gap
@@ -2212,6 +2244,7 @@ extension AIChatViewModel {
                     logger.info("[subagent_task] steer arrived at loop end — continuing for another turn")
                     canResume = false
                     turnUsage = TokenUsage()
+                    resetTurnTotals()
                     continue
                 }
                 // [T-subagent-termination] A sub agent whose turn ended with
@@ -2245,6 +2278,7 @@ extension AIChatViewModel {
                     committedBlockCount = messages[msgIdx].blocks.count
                     self.committedBlockCount = committedBlockCount
                     turnUsage = TokenUsage()
+                    resetTurnTotals()
                     logger.warning("[subagent_term] empty turn end (stopReason=\(String(describing: stopReason))) — sent the one-shot closing request, tools withdrawn, turn=\(turnCount + 1)/\(turnCap)")
                     continue
                 }
@@ -2511,7 +2545,7 @@ extension AIChatViewModel {
                 self.prevCommittedBlockCount = self.committedBlockCount
                 committedBlockCount = messages[msgIdx].blocks.count
                 self.committedBlockCount = committedBlockCount
-                messages[msgIdx].usage = turnUsage
+                messages[msgIdx].usage = turnUsageWithTotals(turnUsage)
                 publishContextUsage()
                 // [T-usage-capsule-time] A stopped turn is finished too — the
                 // capsule renders whenever usage exists, so the clock has to
@@ -2559,7 +2593,7 @@ extension AIChatViewModel {
                 let gapInjection = await injectQueuedPromptsAsNewTurn(
                     msgIdx: &msgIdx,
                     committedBlockCount: &committedBlockCount,
-                    turnUsage: turnUsage,
+                    turnUsage: turnUsageWithTotals(turnUsage),
                     at: .toolGap
                 )
                 if gapInjection != .none {
@@ -2569,6 +2603,7 @@ extension AIChatViewModel {
                     if msgIdx < messages.count { runMsgId = messages[msgIdx].id }
                     canResume = false
                     turnUsage = TokenUsage()
+                    resetTurnTotals()
                     continue
                 }
             }
@@ -2642,7 +2677,7 @@ extension AIChatViewModel {
         // Store accumulated usage on the assistant message
         guard msgIdx < messages.count else { return }
         messages[msgIdx].isAwaitingModelResponse = false
-        messages[msgIdx].usage = turnUsage
+        messages[msgIdx].usage = turnUsageWithTotals(turnUsage)
         publishContextUsage()
         // [T-usage-capsule-time] The ordinary end of a turn — see the field's
         // note for why this is not `timestamp`.
