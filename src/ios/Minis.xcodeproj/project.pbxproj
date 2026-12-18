@@ -4015,6 +4015,7 @@
 				GCC_PREPROCESSOR_DEFINITIONS = (
 					"ISH_INTERNAL=1",
 					"GUEST_ARM64=1",
+					"GUEST_64BIT=1",
 					"$(inherited)",
 				);
 				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
@@ -4446,6 +4447,7 @@
 					"DEBUG=1",
 					"ISH_INTERNAL=1",
 					"GUEST_ARM64=1",
+					"GUEST_64BIT=1",
 					"$(inherited)",
 				);
 				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
@@ -4509,6 +4511,7 @@
 				GCC_PREPROCESSOR_DEFINITIONS = (
 					"ISH_INTERNAL=1",
 					"GUEST_ARM64=1",
+					"GUEST_64BIT=1",
 					"$(inherited)",
 				);
 				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
