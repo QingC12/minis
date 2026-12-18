@@ -4009,7 +4009,9 @@ static void netfs_install_host_callbacks_once(void) {
     // Display-only options: the timeouts the Go side applies (design §6),
     // in NFS units (timeo is tenths of a second). No credentials here.
     NSString *options = [NSString stringWithFormat:@"id=%@,soft,timeo=80,retrans=0,actimeo=30", mountID];
-    int err = netfs_mount(point.fileSystemRepresentation, source.UTF8String, options.UTF8String);
+    // [T-ios-jit] ish-arm64 integ/all added a `writable` parameter; this call
+    // always mounted read-only before, so keep that behaviour.
+    int err = netfs_mount(point.fileSystemRepresentation, source.UTF8String, options.UTF8String, false);
     NSLog(@"ISHKernel: netfs mount %@ (%@) -> %d", point, source, err);
     return err;
 }
