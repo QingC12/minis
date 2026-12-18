@@ -10,6 +10,9 @@
 //
 
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 @MainActor
 final class AOJITSettingsModel: ObservableObject {
@@ -285,5 +288,77 @@ struct AOJITSettingsSection: View {
             .foregroundStyle(color)
             .padding(.horizontal, 6).padding(.vertical, 2)
             .background(Capsule().fill(color.opacity(0.12)))
+    }
+}
+
+
+// [T-ios-jit] Runtime JIT: iSH translates every guest block to native code
+// while it runs (not only the AOJIT libraries). The status is what the
+// translator actually got; on iOS 26+ a debugger must prepare the region
+// with the Minis StikDebug script, which this section copies.
+@MainActor
+final class RuntimeJITSettingsModel: ObservableObject {
+    @Published var state: ISHRuntimeJITState = ISHKernel.currentRuntimeJITState()
+    @Published var copied = false
+
+    func refresh() {
+        state = ISHKernel.currentRuntimeJITState()
+    }
+
+    func copyScript() {
+        #if os(iOS)
+        UIPasteboard.general.string = ISHKernel.stikDebugScript()
+        #endif
+        copied = true
+    }
+
+    var isOn: Bool {
+        state == .onDebugger || state == .onEntitlement
+    }
+
+    var statusText: LocalizedStringKey {
+        switch state {
+        case .onDebugger:
+            return "On (debugger attached)"
+        case .onEntitlement:
+            return "On (dynamic-codesigning entitlement)"
+        case .offNoGetTaskAllow:
+            return "Off: this install is signed without get-task-allow, so no JIT enabler can attach. Sign Minis with a development certificate"
+        case .offNeedsPrepare:
+            return "Off: on iOS 26 and later, the JIT enabler must prepare memory. Open Minis from StikDebug with the Minis script"
+        case .offMappingFailed:
+            return "Off: the code region could not be mapped"
+        case .offNeedsEnabler:
+            return "Off: open Minis from a JIT enabler such as StikDebug or SideStore"
+        default:
+            return "Off: this build has no runtime JIT"
+        }
+    }
+}
+
+struct RuntimeJITSettingsSection: View {
+    @StateObject private var model = RuntimeJITSettingsModel()
+
+    var body: some View {
+        Section {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Label("Runtime JIT", systemImage: "bolt.circle")
+                Spacer()
+                Text(model.statusText)
+                    .font(.caption)
+                    .foregroundStyle(model.isOn ? Color.green : Color.secondary)
+                    .multilineTextAlignment(.trailing)
+            }
+            Button {
+                model.copyScript()
+            } label: {
+                Label(model.copied ? "Copied" : "Copy StikDebug Script for Minis", systemImage: "doc.on.doc")
+            }
+        } header: {
+            Text("JIT")
+        } footer: {
+            Text("Translates every program in the Shell Container to native code while it runs, not only the libraries AOJIT covers. Needs a build installed outside the App Store: TrollStore turns it on by itself; with a development certificate (free Apple ID, SideStore, Sideloadly), open Minis from a JIT enabler such as StikDebug or SideStore each time. Otherwise AOJIT runs as before.")
+        }
+        .onAppear { model.refresh() }
     }
 }

@@ -46,6 +46,37 @@ extern const int ISHKernelBootDisabledByDiagnostics;
 + (BOOL)isAOJITEnabled;
 + (void)setAOJITEnabled:(BOOL)enabled;
 
+/// [T-ios-jit] Runtime JIT: iSH translates every guest block to native code
+/// while it runs. The capability is compiled in (-Djit_emit=true); whether a
+/// launch gets a code region depends on the signing: TrollStore's
+/// dynamic-codesigning entitlement turns it on by itself, a development
+/// certificate needs the app opened from a JIT enabler (StikDebug / SideStore;
+/// on iOS 26+ with the Minis StikDebug script, which prepares the region).
+typedef NS_ENUM(NSInteger, ISHRuntimeJITState) {
+    ISHRuntimeJITStateNotBuilt = 0,
+    ISHRuntimeJITStateOffNoGetTaskAllow,
+    ISHRuntimeJITStateOffNeedsEnabler,
+    ISHRuntimeJITStateOffNeedsPrepare,
+    ISHRuntimeJITStateOffMappingFailed,
+    ISHRuntimeJITStateOnEntitlement,
+    ISHRuntimeJITStateOnDebugger,
+};
+/// Whether this build includes the runtime JIT (it does on device builds).
++ (BOOL)isRuntimeJITBuilt;
+/// Applies `ISH_JIT_EMIT` from the persisted setting (also called at launch).
++ (void)applyRuntimeJITEnvironment;
+/// Whether runtime JIT is wanted (persisted under `runtimeJITEnabled`, default YES).
++ (BOOL)isRuntimeJITEnabled;
++ (void)setRuntimeJITEnabled:(BOOL)enabled;
+/// Whether a JIT enabler can attach (get-task-allow) or is attached.
++ (BOOL)runtimeJITDebuggable;
+/// What the translator actually got, for Settings > Shell Container > JIT.
++ (ISHRuntimeJITState)currentRuntimeJITState;
+/// Diagnostic note from iSH: why the region was or was not mapped.
++ (NSString *)runtimeJITNote;
+/// The StikDebug script for the iOS 26+ JIT handshake (brk #0xf00d protocol).
++ (NSString *)stikDebugScript;
+
 /// [FEAT-261107-03] Diagnostics switch "Do Not Start the Shell Runtime"
 /// (Settings > Logs > Crash Diagnostics), for an A/B test of whether a crash
 /// happens without iSH. Off unless the user turned it on (`diagDisableShellRuntime`

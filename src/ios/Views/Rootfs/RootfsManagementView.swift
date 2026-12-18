@@ -90,6 +90,11 @@ struct RootfsManagementView: View {
                 MirrorsSectionView()
             }
 
+            // [T-ios-jit] Runtime JIT status and the StikDebug script.
+            if viewModel.isInstalled {
+                RuntimeJITSettingsSection()
+            }
+
             // [T-ios-aojit] AOT-compiled JIT images for the Shell Container.
             if viewModel.isInstalled {
                 AOJITSettingsSection()

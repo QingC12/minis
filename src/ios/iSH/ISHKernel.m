@@ -13,15 +13,24 @@
 
 // [T-ios-aojit] AOT runtime entry points (deps/ish asbestos/guest-arm64/jit.h,
 // which is not part of the copied headers). libish is built with -Djit=true
-// -Djit_emit=false, so these always exist.
+// -Djit_emit=true, so these exist on device builds; weak_import keeps a build
+// without the runtime JIT linkable.
 int jit_control(const char *cmd, size_t len);
 size_t jit_describe(char *buf, size_t size);
+// [T-ios-jit] Runtime JIT entry points (deps/ish integ/all, FEAT-261213-04).
+bool jit_prepare_debugger_region(void) __attribute__((weak_import));
+const char *jit_prepare_note(void) __attribute__((weak_import));
+int jit_code_region_state(void) __attribute__((weak_import));
+const char *jit_exec_note(void) __attribute__((weak_import));
 static NSString *const AOJITEnabledDefaultsKey = @"aojitEnabled";
+static NSString *const RuntimeJITEnabledDefaultsKey = @"runtimeJITEnabled";
+static NSString *const RuntimeJITAllowDebuggerOnNewOSDefaultsKey = @"runtimeJITAllowDebuggerOnNewOS";
 // [GH#175] For sizeof(sockaddr_un.sun_path) — the Darwin HOST limit that
 // iSH's unchecked sprintf in fs/sock.c writes into. Safe to include here:
 // this file does not pull in ish/fs/sock.h, so there is no clash with iSH's
 // guest-ABI socket structs.
 #include <sys/un.h>
+#include <sys/sysctl.h>
 #include <mach/mach.h>
 #include "ish/kernel/init.h"
 #include "ish/kernel/task.h"
@@ -1378,6 +1387,105 @@ const int ISHKernelBootDisabledByDiagnostics = -95;   // -EOPNOTSUPP
 }
 // END ShellRuntimeSwitch
 
+#pragma mark - Runtime JIT helpers [T-ios-jit]
+
+#if TARGET_OS_IOS
+int csops(pid_t pid, unsigned int ops, void *useraddr, size_t usersize);
+#define MINIS_JIT_CS_OPS_STATUS 0
+#define MINIS_JIT_CS_OPS_ENTITLEMENTS_BLOB 7
+#define MINIS_JIT_CS_OPS_DER_ENTITLEMENTS_BLOB 15
+#define MINIS_JIT_CS_DEBUGGED 0x10000000u
+
+static const uint8_t *minisJITMemmem(const uint8_t *hay, size_t hlen, const char *needle, size_t nlen) {
+    if (nlen == 0 || hlen < nlen)
+        return NULL;
+    for (size_t i = 0; i + nlen <= hlen; i++) {
+        if (hay[i] == (uint8_t) needle[0] && memcmp(hay + i, needle, nlen) == 0)
+            return hay + i;
+    }
+    return NULL;
+}
+
+/// The entitlement as a true boolean in the XML or DER blob the kernel holds.
+static BOOL minisJITHasTrueEntitlement(unsigned int op, const char *name) {
+    uint32_t head[2] = {0, 0};
+    csops(getpid(), op, head, sizeof(head));
+    uint32_t len = __builtin_bswap32(head[1]);
+    if (len <= sizeof(head) || len > (1u << 20))
+        return NO;
+    uint8_t *blob = malloc(len);
+    if (!blob)
+        return NO;
+    BOOL yes = NO;
+    if (csops(getpid(), op, blob, len) == 0) {
+        size_t nlen = strlen(name);
+        for (uint8_t *p = blob + 8; p + nlen <= blob + len && !yes; p++) {
+            const uint8_t *found = minisJITMemmem(p, (size_t) (blob + len - p), name, nlen);
+            if (!found)
+                break;
+            p = (uint8_t *) found;
+            const uint8_t *after = p + nlen, *end = blob + len;
+            if (op == MINIS_JIT_CS_OPS_DER_ENTITLEMENTS_BLOB) {
+                yes = end - after >= 3 && after[0] == 0x01 && after[1] == 0x01 && after[2] != 0;
+            } else {
+                static const char key_end[] = "</key>";
+                if (end - after < (ptrdiff_t) sizeof(key_end) - 1 || memcmp(after, key_end, sizeof(key_end) - 1))
+                    continue;
+                after += sizeof(key_end) - 1;
+                while (after < end && (*after == ' ' || *after == '\n' || *after == '\t' || *after == '\r'))
+                    after++;
+                yes = end - after >= 7 && !memcmp(after, "<true/>", 7);
+            }
+        }
+    }
+    free(blob);
+    return yes;
+}
+
+static BOOL minisJITHasEntitlement(const char *name) {
+    return minisJITHasTrueEntitlement(MINIS_JIT_CS_OPS_DER_ENTITLEMENTS_BLOB, name)
+        || minisJITHasTrueEntitlement(MINIS_JIT_CS_OPS_ENTITLEMENTS_BLOB, name);
+}
+
+static BOOL minisJITDebuggerAttached(void) {
+    uint32_t flags = 0;
+    if (csops(getpid(), MINIS_JIT_CS_OPS_STATUS, &flags, sizeof(flags)) == 0 && (flags & MINIS_JIT_CS_DEBUGGED))
+        return YES;
+    int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()};
+    struct kinfo_proc info;
+    size_t size = sizeof(info);
+    if (sysctl(mib, 4, &info, &size, NULL, 0) == 0 && (info.kp_proc.p_flag & P_TRACED))
+        return YES;
+    return NO;
+}
+#else
+static BOOL minisJITHasEntitlement(const char *name) { (void) name; return NO; }
+static BOOL minisJITDebuggerAttached(void) { return NO; }
+#endif
+
+/// [T-ios-jit] Runs before other runtimes start sending signals: on iOS 26+
+/// a debugger attached at launch must prepare the executable region through
+/// the StikDebug universal protocol (brk #0xf00d) before the translator uses it.
+__attribute__((constructor)) static void minis_runtime_jit_bootstrap(void) {
+    @autoreleasepool {
+        [ISHKernel applyRuntimeJITEnvironment];
+#if TARGET_OS_IOS
+        if (@available(iOS 26.0, *)) {
+            NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+            BOOL allow = [defaults objectForKey:RuntimeJITAllowDebuggerOnNewOSDefaultsKey] == nil
+                ? YES : [defaults boolForKey:RuntimeJITAllowDebuggerOnNewOSDefaultsKey];
+            if (allow && [ISHKernel isRuntimeJITEnabled] && minisJITDebuggerAttached() && jit_prepare_debugger_region != NULL) {
+                NSTimeInterval t0 = NSDate.date.timeIntervalSince1970;
+                BOOL ok = jit_prepare_debugger_region();
+                const char *note = jit_prepare_note ? jit_prepare_note() : "";
+                NSLog(@"ISHKernel: [JIT] launch handshake: %s (%s) in %.1fs",
+                      ok ? "region prepared" : "no region", note ?: "", NSDate.date.timeIntervalSince1970 - t0);
+            }
+        }
+#endif
+    }
+}
+
 #pragma mark - AOJIT [T-ios-aojit]
 
 + (BOOL)isAOJITEnabled {
@@ -1399,6 +1507,139 @@ const int ISHKernelBootDisabledByDiagnostics = -95;   // -EOPNOTSUPP
     const char *cmd = on ? "on" : "off";
     int rc = jit_control(cmd, strlen(cmd));
     NSLog(@"ISHKernel: [AOJIT] %s (rc=%d)", cmd, rc);
+}
+
+#pragma mark - Runtime JIT [T-ios-jit]
+
++ (BOOL)isRuntimeJITBuilt {
+#if TARGET_OS_IOS
+    return jit_code_region_state != NULL;
+#else
+    return NO;
+#endif
+}
+
++ (BOOL)isRuntimeJITEnabled {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    if ([defaults objectForKey:RuntimeJITEnabledDefaultsKey] == nil) return YES;
+    return [defaults boolForKey:RuntimeJITEnabledDefaultsKey];
+}
+
++ (void)setRuntimeJITEnabled:(BOOL)enabled {
+    [NSUserDefaults.standardUserDefaults setBool:enabled forKey:RuntimeJITEnabledDefaultsKey];
+    [self applyRuntimeJITEnvironment];
+}
+
++ (void)applyRuntimeJITEnvironment {
+    if ([self isRuntimeJITEnabled]) {
+        setenv("ISH_JIT_EMIT", "1", 1);
+    } else {
+        unsetenv("ISH_JIT_EMIT");
+    }
+    NSLog(@"ISHKernel: [JIT] runtime JIT state=%ld ISH_JIT_EMIT=%s",
+          (long)[self currentRuntimeJITState], getenv("ISH_JIT_EMIT") ?: "(unset)");
+}
+
++ (BOOL)runtimeJITDebuggable {
+    return minisJITHasEntitlement("get-task-allow") || minisJITDebuggerAttached();
+}
+
++ (ISHRuntimeJITState)currentRuntimeJITState {
+    if (![self isRuntimeJITBuilt]) return ISHRuntimeJITStateNotBuilt;
+    if (![self isRuntimeJITEnabled]) return ISHRuntimeJITStateOffNeedsEnabler;
+    int state = jit_code_region_state ? jit_code_region_state() : -1;
+    const char *note = (jit_exec_note ? jit_exec_note() : NULL) ?: "";
+    if (state == 1) {
+        return strstr(note, "debugger") ? ISHRuntimeJITStateOnDebugger : ISHRuntimeJITStateOnEntitlement;
+    }
+    if (state < 0) {
+        // The translator has not started yet: report what the launch permits.
+        if (minisJITHasEntitlement("dynamic-codesigning")) return ISHRuntimeJITStateOnEntitlement;
+        if (minisJITDebuggerAttached()) {
+            if (@available(iOS 26.0, *)) {
+                const char *pnote = (jit_prepare_note ? jit_prepare_note() : NULL) ?: "";
+                return strstr(pnote, "prepared by the debugger") ? ISHRuntimeJITStateOnDebugger : ISHRuntimeJITStateOffNeedsPrepare;
+            }
+            return ISHRuntimeJITStateOnDebugger;
+        }
+        if (!minisJITHasEntitlement("get-task-allow")) return ISHRuntimeJITStateOffNoGetTaskAllow;
+        return ISHRuntimeJITStateOffNeedsEnabler;
+    }
+    if (strstr(note, "mapping the code region failed")) return ISHRuntimeJITStateOffMappingFailed;
+    if (strstr(note, "debugger attached")) return ISHRuntimeJITStateOnDebugger;
+    if (strstr(note, "dynamic-codesigning")) return ISHRuntimeJITStateOnEntitlement;
+    if (!minisJITHasEntitlement("get-task-allow") && !minisJITDebuggerAttached())
+        return ISHRuntimeJITStateOffNoGetTaskAllow;
+    if (@available(iOS 26.0, *)) {
+        if (minisJITDebuggerAttached()) {
+            const char *pnote = (jit_prepare_note ? jit_prepare_note() : NULL) ?: "";
+            return strstr(pnote, "prepared by the debugger") ? ISHRuntimeJITStateOnDebugger : ISHRuntimeJITStateOffNeedsPrepare;
+        }
+    }
+    return ISHRuntimeJITStateOffNeedsEnabler;
+}
+
++ (NSString *)runtimeJITNote {
+    const char *exec = (jit_exec_note ? jit_exec_note() : NULL) ?: "";
+    const char *prep = (jit_prepare_note ? jit_prepare_note() : NULL) ?: "";
+    return [NSString stringWithFormat:@"exec=%s; prepare=%s; region=%d", exec, prep,
+            jit_code_region_state ? jit_code_region_state() : -1];
+}
+
++ (NSString *)stikDebugScript {
+    return (
+        @"// Minis: StikDebug script for the runtime JIT on iOS 26 and later.\n"
+        @"// Handles the universal protocol (brk #0xf00d; x16 = 1 prepare x0/x1, x16 = 0 detach),\n"
+        @"// prepares each region in one call so StikDebug batches it, and passes any other\n"
+        @"// signal on to the app. It always detaches: after the handshake, on an error, or\n"
+        @"// when no handshake came within a minute (JIT switched off in Minis).\n"
+        @"(function () {\n"
+        @"  const cmd = send_command, hex = n => n.toString(16);\n"
+        @"  const le = n => hex(n).padStart(16, '0').match(/../g).reverse().join('');\n"
+        @"  const unle = h => parseInt(h.match(/../g).reverse().join(''), 16);\n"
+        @"  const t0 = Date.now();\n"
+        @"  let attached = false;\n"
+        @"  try {\n"
+        @"    cmd('vAttach;' + hex(get_pid()));\n"
+        @"    attached = true;\n"
+        @"    let resume = 'c';\n"
+        @"    while (Date.now() - t0 < 60000) {\n"
+        @"      const stop = cmd(resume);\n"
+        @"      resume = 'c';\n"
+        @"      if (!stop || stop[0] === 'W' || stop[0] === 'X') { attached = false; log('Minis exited: ' + stop); return; }\n"
+        @"      if (stop[0] !== 'T' && stop[0] !== 'S') continue;\n"
+        @"      const sig = stop.slice(1, 3);\n"
+        @"      if (stop[0] === 'S') { resume = 'C' + sig; continue; }\n"
+        @"      const tid = (/thread:([0-9a-f]+)/.exec(stop) || [])[1];\n"
+        @"      const reg = k => {\n"
+        @"        const f = stop.split(';').find(s => s.startsWith(k + ':'));\n"
+        @"        return unle(f ? f.slice(k.length + 1) : cmd('p' + k + (tid ? ';thread:' + tid + ';' : '')));\n"
+        @"      };\n"
+        @"      const pc = reg('20');\n"
+        @"      if (sig !== '05' || cmd('m' + hex(pc) + ',4') !== 'a0013ed4') {\n"
+        @"        resume = 'C' + sig;   // not ours: the app gets its signal\n"
+        @"        continue;\n"
+        @"      }\n"
+        @"      const set = (k, v) => {\n"
+        @"        if (cmd('P' + k + '=' + le(v) + (tid ? ';thread:' + tid + ';' : '')) !== 'OK') throw Error('register ' + k);\n"
+        @"      };\n"
+        @"      set('20', pc + 4);\n"
+        @"      const op = reg('10');\n"
+        @"      if (op === 0) break;\n"
+        @"      if (op === 1) {\n"
+        @"        const base = reg('00'), size = reg('01');\n"
+        @"        const ok = base && size && prepare_memory_region(base, size) === 'OK';\n"
+        @"        log('Minis: prepare ' + (size / 1048576) + ' MB ' + (ok ? 'ok' : 'failed'));\n"
+        @"        set('00', ok ? base : 0);\n"
+        @"      }\n"
+        @"    }\n"
+        @"  } catch (e) {\n"
+        @"    log('Minis: ' + e.message);\n"
+        @"  } finally {\n"
+        @"    if (attached) log('Minis: detach ' + cmd('D') + ' after ' + (Date.now() - t0) + ' ms');\n"
+        @"  }\n"
+        @"})()"
+    );
 }
 
 + (NSString *)aojitStatusReport {

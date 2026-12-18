@@ -1,6 +1,259 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Runtime JIT" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Runtime JIT"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "运行时 JIT"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "執行時 JIT"
+          }
+        }
+      }
+    },
+    "JIT" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "JIT"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "JIT"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "JIT"
+          }
+        }
+      }
+    },
+    "On (debugger attached)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On (debugger attached)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已开启（调试器已附加）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已開啟（偵錯器已附加）"
+          }
+        }
+      }
+    },
+    "On (dynamic-codesigning entitlement)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On (dynamic-codesigning entitlement)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已开启（dynamic-codesigning 权限）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已開啟（dynamic-codesigning 權限）"
+          }
+        }
+      }
+    },
+    "Off: this install is signed without get-task-allow, so no JIT enabler can attach. Sign Minis with a development certificate" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Off: this install is signed without get-task-allow, so no JIT enabler can attach. Sign Minis with a development certificate"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未开启：此安装的签名不含 get-task-allow，JIT 工具无法附加。请用开发证书签名 Minis"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未開啟：此安裝的簽章不含 get-task-allow，JIT 工具無法附加。請用開發憑證簽署 Minis"
+          }
+        }
+      }
+    },
+    "Off: on iOS 26 and later, the JIT enabler must prepare memory. Open Minis from StikDebug with the Minis script" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Off: on iOS 26 and later, the JIT enabler must prepare memory. Open Minis from StikDebug with the Minis script"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭：iOS 26 及以上需要由 JIT 工具准备内存。请用 StikDebug 搭配 Minis 脚本打开 Minis"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "關閉：iOS 26 及以上需要由 JIT 工具準備記憶體。請用 StikDebug 搭配 Minis 腳本開啟 Minis"
+          }
+        }
+      }
+    },
+    "Off: open Minis from a JIT enabler such as StikDebug or SideStore" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Off: open Minis from a JIT enabler such as StikDebug or SideStore"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未开启：请通过 StikDebug 或 SideStore 等 JIT 工具打开 Minis"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未開啟：請透過 StikDebug 或 SideStore 等 JIT 工具開啟 Minis"
+          }
+        }
+      }
+    },
+    "Off: the code region could not be mapped" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Off: the code region could not be mapped"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未开启：无法映射代码区域"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未開啟：無法映射程式碼區域"
+          }
+        }
+      }
+    },
+    "Off: this build has no runtime JIT" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Off: this build has no runtime JIT"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未开启：此构建不含运行时 JIT"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未開啟：此建置不含執行時 JIT"
+          }
+        }
+      }
+    },
+    "Copy StikDebug Script for Minis" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy StikDebug Script for Minis"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拷贝 Minis 的 StikDebug 脚本"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拷貝 Minis 的 StikDebug 腳本"
+          }
+        }
+      }
+    },
+    "Translates every program in the Shell Container to native code while it runs, not only the libraries AOJIT covers. Needs a build installed outside the App Store: TrollStore turns it on by itself; with a development certificate (free Apple ID, SideStore, Sideloadly), open Minis from a JIT enabler such as StikDebug or SideStore each time. Otherwise AOJIT runs as before." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Translates every program in the Shell Container to native code while it runs, not only the libraries AOJIT covers. Needs a build installed outside the App Store: TrollStore turns it on by itself; with a development certificate (free Apple ID, SideStore, Sideloadly), open Minis from a JIT enabler such as StikDebug or SideStore each time. Otherwise AOJIT runs as before."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在运行时把 Shell 容器里的所有程序翻译成原生代码，而不只是 AOJIT 覆盖的那些库。需要 App Store 以外安装的版本：巨魔（TrollStore）会自动开启；使用开发证书（免费 Apple ID、SideStore、Sideloadly）时，每次都要通过 StikDebug 或 SideStore 等 JIT 工具打开 Minis。否则照常使用 AOJIT。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在執行時把 Shell 容器裡的所有程式翻譯成原生程式碼，而不只是 AOJIT 涵蓋的那些庫。需要 App Store 以外安裝的版本：巨魔（TrollStore）會自動開啟；使用開發憑證（免費 Apple ID、SideStore、Sideloadly）時，每次都要透過 StikDebug 或 SideStore 等 JIT 工具開啟 Minis。否則照常使用 AOJIT。"
+          }
+        }
+      }
+    },
     "Show Usage and Speed Below Replies" : {
       "extractionState" : "manual",
       "localizations" : {
