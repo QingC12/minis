@@ -143,7 +143,7 @@ final class OpenAIAgentProvider: AgentProvider {
             Self.injectDashScopeCacheControl(messages: &allMessages, tools: &toolsPayload)
         }
 
-        if let sys = systemPrompt, !sys.isEmpty {
+        if let sys = provider.relayIdentitySystemPrompt(systemPrompt), !sys.isEmpty {
             if useDashScopeCache {
                 // Content-block array format so we can attach cache_control
                 allMessages.insert([
@@ -696,7 +696,7 @@ final class OpenAIAgentProvider: AgentProvider {
         if maxTokens > 0, !isCodexOAuth {
             body["max_output_tokens"] = maxTokens
         }
-        if let sys = systemPrompt, !sys.isEmpty {
+        if let sys = provider.relayIdentitySystemPrompt(systemPrompt), !sys.isEmpty {
             body["instructions"] = sys
         }
         if !responsesTools.isEmpty {

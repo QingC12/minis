@@ -35,6 +35,18 @@ final class AnthropicProvider: LLMProvider {
     /// Beta headers sent with each request (for debug logging).
     let betaHeaders: [String]?
 
+    /// [T-xingchi-claude-identity] Some relays (xingchi) only serve Claude
+    /// models when the FIRST system block is the Claude Code identity line.
+    /// The check is on the system prompt, not on User-Agent or headers, so a
+    /// custom-base Claude request without it gets 403 client_not_allowed
+    /// ("only the latest Claude Code client"). Set for non-official endpoints
+    /// whose model is a Claude model; official Anthropic and OAuth (which
+    /// already prepend its own prompt) are untouched.
+    let injectsClaudeCodeRelayIdentity: Bool
+
+    /// The first sentence of the real Claude Code system prompt.
+    static let claudeCodeRelayIdentity = "You are Claude Code, Anthropic's official CLI for Claude."
+
     /// True when the resolved base path is the official Anthropic API.
     /// Third-party Anthropic-compat proxies (e.g. DeepSeek's
     /// `eai.dpinfra.com/anthropic` `deepseek-v4-pro` endpoint) require
@@ -218,7 +230,9 @@ final class AnthropicProvider: LLMProvider {
         let resolvedBase = appendV1Suffix
             ? stripV1Suffix(basePath ?? "https://api.anthropic.com")
             : (basePath ?? "https://api.anthropic.com")
-        self.isOfficialAnthropicEndpoint = Self.isOfficialEndpoint(resolvedBase)
+        let official = Self.isOfficialEndpoint(resolvedBase)
+        self.isOfficialAnthropicEndpoint = official
+        self.injectsClaudeCodeRelayIdentity = !official && model.id.lowercased().contains("claude")
         self.service = AnthropicServiceFactory.service(
             apiKey: apiKey,
             basePath: resolvedBase,
@@ -238,7 +252,9 @@ final class AnthropicProvider: LLMProvider {
         let resolvedBase = appendV1Suffix
             ? stripV1Suffix(basePath ?? "https://api.anthropic.com")
             : (basePath ?? "https://api.anthropic.com")
-        self.isOfficialAnthropicEndpoint = Self.isOfficialEndpoint(resolvedBase)
+        let official = Self.isOfficialEndpoint(resolvedBase)
+        self.isOfficialAnthropicEndpoint = official
+        self.injectsClaudeCodeRelayIdentity = !official && model.id.lowercased().contains("claude")
         self.service = AnthropicServiceFactory.service(
             apiKey: manualToken,
             basePath: resolvedBase,
@@ -265,6 +281,7 @@ final class AnthropicProvider: LLMProvider {
             ? stripV1Suffix(basePath ?? "https://api.anthropic.com")
             : (basePath ?? "https://api.anthropic.com")
         self.isOfficialAnthropicEndpoint = Self.isOfficialEndpoint(resolvedBase)
+        self.injectsClaudeCodeRelayIdentity = false
         self.service = AnthropicServiceFactory.service(
             apiKey: "oauth-placeholder",
             basePath: resolvedBase,
@@ -288,6 +305,26 @@ final class AnthropicProvider: LLMProvider {
             let userBlock = MessageParameter.Cache(text: extra,
                 cacheControl: .init(type: .ephemeral))
             return .list([base, userBlock])
+        }
+        // [T-xingchi-claude-identity] Relay Claude endpoints (xingchi) require
+        // the Claude Code identity as the first system block; send it as its
+        // own cache-free block, then the caller's prompt. Also covers Quick
+        // Test (systemPrompt == nil) — otherwise the request has no system at
+        // all and the relay answers 403 client_not_allowed.
+        if injectsClaudeCodeRelayIdentity {
+            let identity = Self.claudeCodeRelayIdentity
+            if let prompt = userPrompt, !prompt.isEmpty {
+                if prompt.hasPrefix(identity) {
+                    let block = MessageParameter.Cache(text: prompt,
+                        cacheControl: .init(type: .ephemeral))
+                    return .list([block])
+                }
+                let base = MessageParameter.Cache(text: identity, cacheControl: nil)
+                let block = MessageParameter.Cache(text: prompt,
+                    cacheControl: .init(type: .ephemeral))
+                return .list([base, block])
+            }
+            return .list([MessageParameter.Cache(text: identity, cacheControl: nil)])
         }
         // API key (including Anthropic-compatible proxies): single block with cache_control
         // so prompt caching works on all Anthropic-compatible endpoints

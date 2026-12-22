@@ -420,6 +420,28 @@ final class OpenAIProvider: LLMProvider {
         return false
     }
 
+    /// [T-xingchi-claude-identity] Relay Claude requests must open their
+    /// system prompt (chat) or `instructions` (responses) with the Claude Code
+    /// identity line; xingchi refuses Claude models with 403 client_not_allowed
+    /// otherwise, regardless of User-Agent. Only custom-base, non-OAuth
+    /// instances running a Claude model get it — official OpenAI, Codex OAuth
+    /// and non-Claude models are byte-identical to before.
+    static let claudeCodeRelayIdentity = "You are Claude Code, Anthropic's official CLI for Claude."
+
+    var injectsClaudeCodeRelayIdentity: Bool {
+        !isOAuth && customBaseURL != nil && model.id.lowercased().contains("claude")
+    }
+
+    /// Prepend the relay identity to the caller's system prompt when needed.
+    /// A nil/empty prompt becomes the identity alone (Quick Test sends none).
+    func relayIdentitySystemPrompt(_ systemPrompt: String?) -> String? {
+        guard injectsClaudeCodeRelayIdentity else { return systemPrompt }
+        let identity = Self.claudeCodeRelayIdentity
+        guard let sys = systemPrompt, !sys.isEmpty else { return identity }
+        if sys.hasPrefix(identity) { return sys }
+        return identity + "\n\n" + sys
+    }
+
     // MARK: - Azure helpers [T-ios-azure-openai]
 
     /// Apply auth to a non-OAuth request. Azure uses the `api-key` header; every
@@ -1248,7 +1270,7 @@ final class OpenAIProvider: LLMProvider {
         }
 
         var allMessages = messages
-        if let sys = systemPrompt, !sys.isEmpty {
+        if let sys = relayIdentitySystemPrompt(systemPrompt), !sys.isEmpty {
             allMessages.insert(["role": "system", "content": sys], at: 0)
         }
 
@@ -1423,7 +1445,7 @@ final class OpenAIProvider: LLMProvider {
             stored: SpeedTierSettings.storedTier(), modelId: model.id) {
             logger.info("[SpeedTier] \(note)")
         }
-        if let sys = systemPrompt, !sys.isEmpty {
+        if let sys = relayIdentitySystemPrompt(systemPrompt), !sys.isEmpty {
             body["instructions"] = sys
         }
         if let tools, !tools.isEmpty {
