@@ -68,7 +68,7 @@ enum ClientUserAgentPreset {
     /// version is the one this repo already pins for its own Codex path
     /// (`OpenAIProvider.codexClientVersion`), which keeps the two from
     /// disagreeing about what "current" means.
-    static let codexClientVersion = "0.159.0"
+    static let codexClientVersion = "0.179.0"
 
     private static func codex(_ id: String, _ displayName: String, _ suffix: String, _ note: String) -> Preset {
         Preset(
@@ -98,43 +98,43 @@ enum ClientUserAgentPreset {
         Preset(
             id: "opencode-1",
             displayName: "OpenCode (1.x)",
-            userAgent: "opencode/1.0.0",
+            userAgent: "opencode/1.19.6",
             note: "Many relays match only the token before the slash, so the build number is not checked."
         ),
         Preset(
             id: "opencode-2",
             displayName: "OpenCode (2.x)",
-            userAgent: "opencode/2.0.0",
+            userAgent: "opencode/2.6.6",
             note: "Same token, newer major. Use when a relay advertises 2.x support."
         ),
         Preset(
             id: "claude-code",
             displayName: "Claude Code",
-            userAgent: "claude-cli/2.1.321 (external, cli)",
+            userAgent: "claude-cli/2.1.354 (external, cli)",
             note: "Matches the UA this app's own Anthropic OAuth path already sends."
         ),
         Preset(
             id: "deepseek-harness",
             displayName: "DeepSeek Harness",
-            userAgent: "deepseek-harness/0.2.1",
+            userAgent: "deepseek-harness/0.3.0",
             note: "Harness identifies itself with the deepseek-harness token."
         ),
         Preset(
             id: "zcode",
             displayName: "ZCode",
-            userAgent: "zcode/1.0.0",
+            userAgent: "zcode/4.2.0",
             note: "ZCode CLI token."
         ),
         Preset(
             id: "pi",
             displayName: "pi",
-            userAgent: "pi/0.1.0",
+            userAgent: "pi/0.73.1",
             note: "pi sends a bare platform token; the slash form is what gateways parse."
         ),
         Preset(
             id: "omp",
             displayName: "omp",
-            userAgent: "omp/1.0.0",
+            userAgent: "omp/19.8.9",
             note: "omp (oh-my-pi) token."
         ),
 
@@ -142,31 +142,31 @@ enum ClientUserAgentPreset {
         Preset(
             id: "cursor",
             displayName: "Cursor",
-            userAgent: "Cursor/1.7.3",
+            userAgent: "Cursor/3.35.11",
             note: "Cursor's agent requests carry Cursor/<version>."
         ),
         Preset(
             id: "cline",
             displayName: "Cline",
-            userAgent: "Cline/4.1.16",
+            userAgent: "Cline/4.1.30",
             note: "Cline pairs the UA with X-Client-Type / X-Core-Version; the UA token is what relays check."
         ),
         Preset(
             id: "roo-code",
             displayName: "Roo Code",
-            userAgent: "Roo-Code/3.28.0",
+            userAgent: "Roo-Code/3.54.0",
             note: "Roo Code (Cline fork) token."
         ),
         Preset(
             id: "kilo-code",
             displayName: "Kilo Code",
-            userAgent: "Kilo-Code/4.120.0",
+            userAgent: "Kilo-Code/7.10.0",
             note: "Kilo Code token."
         ),
         Preset(
             id: "trae",
             displayName: "Trae",
-            userAgent: "Trae/1.0.0",
+            userAgent: "Trae/3.4.38",
             note: "ByteDance Trae IDE token."
         ),
     ]
@@ -182,6 +182,17 @@ enum ClientUserAgentPreset {
         return all.first { $0.userAgent == ua }
     }
 
+    /// Strip control characters (CR / LF / NUL …) a header value must never
+    /// carry, then trim. A custom UA is user input, so it cannot be trusted to
+    /// be a single-line header the way a catalogue constant is.
+    static func sanitized(_ raw: String) -> String {
+        var cleaned = ""
+        for scalar in raw.unicodeScalars where scalar.value >= 0x20 && scalar.value != 0x7F {
+            cleaned.unicodeScalars.append(scalar)
+        }
+        return cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     /// The UA an instance would send, given a picker selection.
     /// `nil` means "leave the app default in place".
     static func userAgent(for presetID: String, customText: String = "") -> String? {
@@ -189,7 +200,7 @@ enum ClientUserAgentPreset {
         case minisDefaultID:
             return nil
         case customID:
-            let typed = customText.trimmingCharacters(in: .whitespacesAndNewlines)
+            let typed = sanitized(customText)
             return typed.isEmpty ? nil : typed
         default:
             return preset(id: presetID)?.userAgent
@@ -204,10 +215,18 @@ enum ClientUserAgentPreset {
         return trimmed.isEmpty ? minisDefaultID : customID
     }
 
-    /// Companion headers for a UA this app is about to send. Empty for the
-    /// app default or a hand-typed value: an unknown identity must not carry
-    /// another client's markers.
+    /// Companion headers for a UA this app is about to send. A catalogue match
+    /// wins; a hand-typed UA that still starts with a known client token (for
+    /// example a newer Codex build not in the catalogue yet) keeps that
+    /// client's companion headers instead of sending a half identity. Anything
+    /// else gets none: an unknown identity must not carry another client's
+    /// markers.
     static func extraHeaders(for userAgent: String?) -> [String: String] {
-        preset(matching: userAgent)?.extraHeaders ?? [:]
+        guard let raw = userAgent else { return [:] }
+        let ua = sanitized(raw)
+        if ua.isEmpty { return [:] }
+        if let exact = preset(matching: ua) { return exact.extraHeaders }
+        if ua.hasPrefix("codex_cli_rs/") { return ["Originator": "codex_cli_rs"] }
+        return [:]
     }
 }

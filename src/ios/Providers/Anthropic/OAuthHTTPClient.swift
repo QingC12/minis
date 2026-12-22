@@ -33,11 +33,12 @@ private let logger = AppLogger(category: "AnthropicStreamTransport")
 /// On bumping: `User-Agent` tracks the CLI release. `X-Stainless-Package-Version`
 /// tracks the Anthropic TypeScript SDK and `X-Stainless-Runtime-Version` the
 /// Node runtime the CLI ships with; take them from the same measured release as
-/// the User-Agent (2.1.321: SDK 0.128.0, Node v26.12.1, per CLIProxyAPI
-/// b4e7dbd2), never mix versions from different releases.
+/// the User-Agent (2.1.354; the Stainless SDK / Node values below were measured
+/// on 2.1.321 and are kept until a 2.1.354 capture is available), never mix
+/// versions from different releases.
 enum ClaudeCLIMimicry {
     static let headers: [String: String] = [
-        "User-Agent": "claude-cli/2.1.321 (external, cli)",
+        "User-Agent": "claude-cli/2.1.354 (external, cli)",
         "X-Stainless-Lang": "js",
         "X-Stainless-Package-Version": "0.128.0",
         "X-Stainless-OS": "Linux",

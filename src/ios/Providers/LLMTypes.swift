@@ -165,7 +165,7 @@ struct LLMModel: Equatable, Hashable, Identifiable, Sendable, Codable {
     ///
     /// Gated on the CLI fingerprint: Anthropic rejects this id from Claude
     /// Code older than 2.1.290 ("Claude Code 2.1.280 does not support this
-    /// model"), which is why `ClaudeCLIMimicry` moved to 2.1.321.
+    /// model"); `ClaudeCLIMimicry` now identifies as 2.1.354.
     static let claudeFable52 = LLMModel(
         id: "claude-fable-5-2",
         displayName: "Claude Fable 5.2",
@@ -366,7 +366,7 @@ struct LLMModel: Equatable, Hashable, Identifiable, Sendable, Codable {
     /// PR #6207 "register GPT-6.1 Sol and client capabilities": context
     /// 272000, max output 128000, thinking levels low…max,
     /// `minimal_client_version` 0.155.0 in that PR; `OpenAIProvider
-    /// .codexClientVersion` is now 0.159.0 (see [T-codex-client-0159]).
+    /// .codexClientVersion` is now 0.179.0 (see [T-codex-client-0179]).
     ///
     /// - `supportsReasoning: true` is explicit for the same reason as Astra: a
     ///   new id is not in models-dev-api.json, so without it every level would

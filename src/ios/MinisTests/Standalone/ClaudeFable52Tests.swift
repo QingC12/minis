@@ -99,7 +99,7 @@ func header(_ name: String) -> String? {
     let rest = client[r.upperBound...]
     return rest.firstIndex(of: "\"").map { String(rest[rest.startIndex..<$0]) }
 }
-check("User-Agent claude-cli/2.1.321 (external, cli)", header("User-Agent") == "claude-cli/2.1.321 (external, cli)")
+check("User-Agent claude-cli/2.1.354 (external, cli)", header("User-Agent") == "claude-cli/2.1.354 (external, cli)")
 check("Stainless package 0.128.0", header("X-Stainless-Package-Version") == "0.128.0")
 check("Stainless runtime v26.12.1", header("X-Stainless-Runtime-Version") == "v26.12.1")
 if let v = header("User-Agent")?.split(separator: "/").dropFirst().first?.split(separator: " ").first {

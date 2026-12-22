@@ -357,9 +357,9 @@ if api.isEmpty {
     // `minimal_client_version` — 0.153.0 for gpt-6-astra, 0.155.0 for
     // gpt-6-sol / gpt-6-luna [T-gpt6-sol-luna]. The field is a floor, so the
     // highest requirement wins.
-    // [T-codex-client-0159] 0.159.0 — CLIProxyAPI c8a2bfe8f raised its catalogue
-    // fetcher to this in the commit that added gpt-6.1-sol.
-    check("client version is 0.159.0", provider.contains("static let codexClientVersion = \"0.159.0\""))
+    // [T-codex-client-0179] 0.179.0 — current Codex CLI release, required by
+    // relays that whitelist the client build.
+    check("client version is 0.179.0", provider.contains("static let codexClientVersion = \"0.179.0\""))
 
     // [4c] drift guards — the tier ladder's SHAPE, not just its helpers.
     check("tier 1 returns the UNION, not the raw discovered list",

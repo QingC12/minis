@@ -1,6 +1,144 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Client identity" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Client identity"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "客户端标识"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用戶端識別"
+          }
+        }
+      }
+    },
+    "Client identity (User-Agent)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Client identity (User-Agent)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "客户端标识（User-Agent）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用戶端識別（User-Agent）"
+          }
+        }
+      }
+    },
+    "Minis default" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Minis default"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Minis 默认"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Minis 預設"
+          }
+        }
+      }
+    },
+    "User-Agent" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "User-Agent"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "User-Agent"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "User-Agent"
+          }
+        }
+      }
+    },
+    "Some relay services reject every request whose User-Agent is not a known coding client (HTTP 403 \"client_not_allowed\"). Pick the client this endpoint expects, or choose “Custom…” and type the exact User-Agent. Relays match the token before the slash, so the build number usually does not matter." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Some relay services reject every request whose User-Agent is not a known coding client (HTTP 403 \"client_not_allowed\"). Pick the client this endpoint expects, or choose “Custom…” and type the exact User-Agent. Relays match the token before the slash, so the build number usually does not matter."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "部分中转服务会拒绝 User-Agent 不是已知编程客户端的请求（HTTP 403 \"client_not_allowed\"）。请选择该接口期望的客户端，或选“自定义…”并填写完整的 User-Agent。中转站通常只匹配斜杠前的标识，因此版本号一般不影响结果。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "部分中轉服務會拒絕 User-Agent 不是已知程式設計用戶端的請求（HTTP 403 \"client_not_allowed\"）。請選擇該介面預期的用戶端，或選「自訂…」並填寫完整的 User-Agent。中轉站通常只比對斜線前的識別碼，因此版本號一般不影響結果。"
+          }
+        }
+      }
+    },
+    "The User-Agent sent to this endpoint. A relay that only accepts known coding clients answers 403 \"client_not_allowed\" until the header names one of them; pick the client it expects, or choose “Custom…” and type the exact User-Agent. \"Minis default\" sends the app's own UA. Relays usually match the token before the slash, so the version rarely matters." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The User-Agent sent to this endpoint. A relay that only accepts known coding clients answers 403 \"client_not_allowed\" until the header names one of them; pick the client it expects, or choose “Custom…” and type the exact User-Agent. \"Minis default\" sends the app's own UA. Relays usually match the token before the slash, so the version rarely matters."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "发送到此接口的 User-Agent。仅接受已知编程客户端的中转站，在请求头未指明其中之一时会返回 403 \"client_not_allowed\"；请选择它期望的客户端，或选“自定义…”并填写完整的 User-Agent。“Minis 默认”会发送本应用自己的 UA。中转站通常只匹配斜杠前的标识，因此版本号通常无关紧要。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "傳送至此介面的 User-Agent。僅接受已知程式設計用戶端的中轉站，在請求標頭未指明其中之一時會回傳 403 \"client_not_allowed\"；請選擇它預期的用戶端，或選「自訂…」並填寫完整的 User-Agent。「Minis 預設」會傳送本應用程式自己的 UA。中轉站通常只比對斜線前的識別碼，因此版本號通常無關緊要。"
+          }
+        }
+      }
+    },
     "Runtime JIT" : {
       "extractionState" : "manual",
       "localizations" : {

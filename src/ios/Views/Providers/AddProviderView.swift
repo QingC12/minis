@@ -335,7 +335,7 @@ struct AddProviderView: View {
         } header: {
             Text("Client identity (User-Agent)")
         } footer: {
-            Text("Some relay services reject every request whose User-Agent is not a known coding client (HTTP 403 \"client_not_allowed\"). Pick the client this endpoint expects; the exact header value is used. Relays match the token before the slash, so the build number usually does not matter.")
+            Text("Some relay services reject every request whose User-Agent is not a known coding client (HTTP 403 \"client_not_allowed\"). Pick the client this endpoint expects, or choose \u{201C}Custom\u{2026}\u{201D} and type the exact User-Agent. Relays match the token before the slash, so the build number usually does not matter.")
         }
     }
 

@@ -753,7 +753,7 @@ struct ProviderInstanceDetailView: View {
         } header: {
             Text(AppLocalized("Custom User-Agent"))
         } footer: {
-            Text(AppLocalized("The User-Agent sent to this endpoint. A relay that only accepts known coding clients answers 403 \"client_not_allowed\" until the header names one of them; pick the client it expects. \"Minis default\" sends the app's own UA. Relays usually match the token before the slash, so the version rarely matters."))
+            Text(AppLocalized("The User-Agent sent to this endpoint. A relay that only accepts known coding clients answers 403 \"client_not_allowed\" until the header names one of them; pick the client it expects, or choose \u{201C}Custom\u{2026}\u{201D} and type the exact User-Agent. \"Minis default\" sends the app's own UA. Relays usually match the token before the slash, so the version rarely matters."))
         }
         .onAppear {
             editingCustomUserAgent = instance.customUserAgent ?? ""
@@ -865,7 +865,7 @@ struct ProviderInstanceDetailView: View {
         // selection.
         guard userAgentIsCustom else { return }
         let current = instance.customUserAgent ?? ""
-        let trimmed = editingCustomUserAgent.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = ClientUserAgentPreset.sanitized(editingCustomUserAgent)
         guard trimmed != current else { return }
         var updated = instance
         updated.customUserAgent = trimmed.isEmpty ? nil : trimmed
