@@ -311,7 +311,7 @@ final class AnthropicProvider: LLMProvider {
         // own cache-free block, then the caller's prompt. Also covers Quick
         // Test (systemPrompt == nil) — otherwise the request has no system at
         // all and the relay answers 403 client_not_allowed.
-        if injectsClaudeCodeRelayIdentity {
+        if injectsClaudeCodeRelayIdentity, RelayClaudeIdentity.isEnabled {
             let identity = Self.claudeCodeRelayIdentity
             if let prompt = userPrompt, !prompt.isEmpty {
                 if prompt.hasPrefix(identity) {

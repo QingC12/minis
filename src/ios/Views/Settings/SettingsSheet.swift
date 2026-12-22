@@ -307,6 +307,8 @@ struct SettingsSheet: View {
                     }
                     // [FEAT-261019-10] minis-bonjour on/off (default on).
                     LocalDiscoveryToggle()
+                    // [T-relay-claude-identity] Relay Claude identity headers (default on).
+                    RelayClaudeIdentityToggle()
                 }
 
                 Section("Permissions") {

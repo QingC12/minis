@@ -2054,6 +2054,9 @@ extension RequestBodyPatcher {
     static func applyKeyAuthBodyPatches(to mutable: NSMutableURLRequest) {
         RequestBodyPatcher.stampRequestToken(onto: mutable)
         RequestBodyPatcher.normalizeKeyOrder(in: mutable)
+        // [T-relay-claude-identity] x-app / anthropic-beta / metadata.user_id
+        // for third-party Claude endpoints (switch: Settings > Network).
+        RelayClaudeIdentity.apply(to: mutable)
         RequestBodyPatcher.injectToolsCacheControl(into: mutable)
         RequestBodyPatcher.injectEagerInputStreaming(into: mutable)
         RequestBodyPatcher.patchToolResultsWithImages(into: mutable)

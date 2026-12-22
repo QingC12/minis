@@ -47,10 +47,15 @@ struct AOJITImage: Identifiable, Equatable {
     /// fnmatch() pattern over file names this image also serves (the image's
     /// own family pattern, written by gen.py: libz.so.1.3.1 -> "libz.so.1*").
     let family: String
-    /// `apk add` spec that installs `build`, for modules the user installs
-    /// themselves. nil for core packages bundled with the rootfs (musl,
-    /// busybox, zlib, OpenSSL): their bundled builds are no longer in the
-    /// repository, and other versions are served by family matching.
+    /// `apk add` spec for modules the user installs themselves. [T-aojit-fix]
+    /// Pinned to the build currently published in the Alpine 3.21 repository
+    /// (checked against main/community APKINDEX for aarch64), so
+    /// `apk add <spec>` downloads the exact file from dl-cdn.alpinelinux.org.
+    /// Fix falls back to the package's current repository build if that
+    /// build is replaced later; family matching still serves it.
+    /// nil for core packages bundled with the rootfs (musl, busybox, zlib,
+    /// OpenSSL): their bundled builds are no longer in the repository, and
+    /// other versions are served by family matching.
     let apkSpec: String?
     /// [T-aojit-restore] Plan B for core packages, only offered when the
     /// installed file is not in the image's family at all: put these packages
@@ -66,6 +71,17 @@ struct AOJITImage: Identifiable, Equatable {
     var id: String { module }
     /// Where the runtime reports the recorded build.
     var recordedPath: String { build.path ?? module }
+
+    /// Package name to install, e.g. "python3" (the `apkSpec` before "=").
+    var apkName: String? {
+        guard let spec = apkSpec else { return nil }
+        return spec.split(separator: "=").first.map(String.init)
+    }
+
+    /// Human-readable install target, e.g. "python3 3.12.16-r0".
+    var apkTarget: String? {
+        apkSpec?.replacingOccurrences(of: "=", with: " ")
+    }
 
     /// Whether a module file name belongs to this image's family.
     func servesFamily(_ fileName: String) -> Bool {
@@ -101,7 +117,7 @@ struct AOJITImage: Identifiable, Equatable {
             binaries: "/usr/bin/python3, /usr/bin/pip",
             build: AOJITBuild(file: "aot_python3_3.12.15-r0.S", buildId: "d644d658076939b92edde6d007ef8bf491fec5a3", package: "python3 3.12.15-r0"),
             family: "libpython3.12.so.1*",
-            apkSpec: "python3=3.12.15-r0",
+            apkSpec: "python3=3.12.16-r0",
             restorePackages: [],
             coreRole: nil,
             affects: "python3 and pip: Python scripts, python3 -c one-liners and pip commands."
@@ -112,7 +128,7 @@ struct AOJITImage: Identifiable, Equatable {
             binaries: "/usr/bin/node, /usr/bin/npm, /usr/bin/npx",
             build: AOJITBuild(file: "aot_nodejs_22.23.2-r0.S", buildId: "c324f04a6d01b07f6858cc8ef1da4d6d3656daa3", package: "nodejs 22.23.2-r0"),
             family: "node",
-            apkSpec: "nodejs=22.23.2-r0",
+            apkSpec: "nodejs=22.23.5-r0",
             restorePackages: [],
             coreRole: nil,
             affects: "node, npm and npx: JavaScript scripts and Node-based CLI tools."
@@ -217,7 +233,7 @@ struct AOJITImage: Identifiable, Equatable {
             binaries: "/usr/lib/libpcre2-8.so.0 (git grep -P, grep -P, rg -P)",
             build: AOJITBuild(file: "aot_pcre2_10.43-r0.S", buildId: "2a7cfd13f571d133069bf15c8e869ba13d2a4c5f", package: "pcre2 10.43-r0", path: "/usr/lib/libpcre2-8.so.0.12.0"),
             family: "libpcre2-8.so.0*",
-            apkSpec: "pcre2=10.43-r0",
+            apkSpec: "pcre2=10.43-r1",
             restorePackages: [],
             coreRole: nil,
             affects: "Only searches that ask for PCRE regular expressions explicitly: git grep -P, GNU grep -P and rg -P / --pcre2. ripgrep's default search does not use PCRE2 and does not benefit, and neither does jq (it uses another regex library)."
@@ -233,7 +249,7 @@ struct AOJITImage: Identifiable, Equatable {
             binaries: "/usr/bin/ssh (also under scp, sftp, rsync and git over SSH)",
             build: AOJITBuild(file: "aot_ssh_9.9_p2-r0.S", buildId: "df1649582b7a74dc596ffcb440391796995dd202", package: "openssh-client-default 9.9_p2-r0"),
             family: "ssh",
-            apkSpec: "openssh-client-default=9.9_p2-r0",
+            apkSpec: "openssh-client-default=9.9_p2-r1",
             restorePackages: [],
             coreRole: nil,
             affects: "ssh logins and remote commands, and every tool that connects through ssh: scp, sftp, rsync and git over SSH. Each new connection's handshake gets faster; the encryption of the data itself runs in libcrypto."
@@ -244,7 +260,7 @@ struct AOJITImage: Identifiable, Equatable {
             binaries: "/usr/bin/scp",
             build: AOJITBuild(file: "aot_scp_9.9_p2-r0.S", buildId: "cbc5234e3d96db92e8acd726e6743ec76b66e03d", package: "openssh-client-common 9.9_p2-r0"),
             family: "scp",
-            apkSpec: "openssh-client-common=9.9_p2-r0",
+            apkSpec: "openssh-client-common=9.9_p2-r1",
             restorePackages: [],
             coreRole: nil,
             affects: "Copying files with scp. Most of the gain comes from the ssh connection scp opens, which has its own image."
@@ -255,7 +271,7 @@ struct AOJITImage: Identifiable, Equatable {
             binaries: "_json (import json)",
             build: AOJITBuild(file: "aot_py_json_3.12.15-r0.S", buildId: "a1d82af66c4470aa6cac49ca772927a2995ed297", package: "python3 3.12.15-r0"),
             family: "_json.cpython-312-aarch64-linux-musl.so",
-            apkSpec: "python3=3.12.15-r0",
+            apkSpec: "python3=3.12.16-r0",
             restorePackages: [],
             coreRole: nil,
             affects: "json.loads and json.dumps in Python scripts and python3 -c one-liners."
@@ -266,7 +282,7 @@ struct AOJITImage: Identifiable, Equatable {
             binaries: "_hashlib (import hashlib)",
             build: AOJITBuild(file: "aot_py_hashlib_3.12.15-r0.S", buildId: "97a005a1b066e6bd4158eb271132e1b38c1be8cb", package: "python3 3.12.15-r0"),
             family: "_hashlib.cpython-312-aarch64-linux-musl.so",
-            apkSpec: "python3=3.12.15-r0",
+            apkSpec: "python3=3.12.16-r0",
             restorePackages: [],
             coreRole: nil,
             affects: "hashlib digests such as sha256 and md5 in Python; the hashing itself runs in libcrypto."
@@ -277,7 +293,7 @@ struct AOJITImage: Identifiable, Equatable {
             binaries: "_blake2 (hashlib.blake2b / blake2s)",
             build: AOJITBuild(file: "aot_py_blake2_3.12.15-r0.S", buildId: "f4f542cf566ffe62953373b6e54602f614df6951", package: "python3 3.12.15-r0"),
             family: "_blake2.cpython-312-aarch64-linux-musl.so",
-            apkSpec: "python3=3.12.15-r0",
+            apkSpec: "python3=3.12.16-r0",
             restorePackages: [],
             coreRole: nil,
             affects: "hashlib.blake2b and hashlib.blake2s in Python."
@@ -288,7 +304,7 @@ struct AOJITImage: Identifiable, Equatable {
             binaries: "_struct (import struct)",
             build: AOJITBuild(file: "aot_py_struct_3.12.15-r0.S", buildId: "6cfef1a2458b6dcc2f396ec8f2b9d9ebb771bba1", package: "python3 3.12.15-r0"),
             family: "_struct.cpython-312-aarch64-linux-musl.so",
-            apkSpec: "python3=3.12.15-r0",
+            apkSpec: "python3=3.12.16-r0",
             restorePackages: [],
             coreRole: nil,
             affects: "struct.pack and struct.unpack: reading and writing binary data in Python."
@@ -299,7 +315,7 @@ struct AOJITImage: Identifiable, Equatable {
             binaries: "_datetime (import datetime)",
             build: AOJITBuild(file: "aot_py_datetime_3.12.15-r0.S", buildId: "e361da74dd7d72b332863d47c2dfe3f52026d916", package: "python3 3.12.15-r0"),
             family: "_datetime.cpython-312-aarch64-linux-musl.so",
-            apkSpec: "python3=3.12.15-r0",
+            apkSpec: "python3=3.12.16-r0",
             restorePackages: [],
             coreRole: nil,
             affects: "Date and time parsing, formatting and arithmetic with Python's datetime."
@@ -310,7 +326,7 @@ struct AOJITImage: Identifiable, Equatable {
             binaries: "binascii (import base64, binascii)",
             build: AOJITBuild(file: "aot_py_binascii_3.12.15-r0.S", buildId: "dd90d3e7366c8149d54e58c13669f05e76e48e60", package: "python3 3.12.15-r0"),
             family: "binascii.cpython-312-aarch64-linux-musl.so",
-            apkSpec: "python3=3.12.15-r0",
+            apkSpec: "python3=3.12.16-r0",
             restorePackages: [],
             coreRole: nil,
             affects: "Base64, hex and CRC conversions in Python (base64 and binascii)."
@@ -321,7 +337,7 @@ struct AOJITImage: Identifiable, Equatable {
             binaries: "math (import math)",
             build: AOJITBuild(file: "aot_py_math_3.12.15-r0.S", buildId: "67f6d6a06bb8f7453d482c52f6ef4bc6fb720937", package: "python3 3.12.15-r0"),
             family: "math.cpython-312-aarch64-linux-musl.so",
-            apkSpec: "python3=3.12.15-r0",
+            apkSpec: "python3=3.12.16-r0",
             restorePackages: [],
             coreRole: nil,
             affects: "Python's math module."
@@ -332,7 +348,7 @@ struct AOJITImage: Identifiable, Equatable {
             binaries: "zlib (import zlib, gzip, zipfile)",
             build: AOJITBuild(file: "aot_py_zlib_3.12.15-r0.S", buildId: "fad09a48ab85c708fbd9bc458f4b1ac1ed129055", package: "python3 3.12.15-r0"),
             family: "zlib.cpython-312-aarch64-linux-musl.so",
-            apkSpec: "python3=3.12.15-r0",
+            apkSpec: "python3=3.12.16-r0",
             restorePackages: [],
             coreRole: nil,
             affects: "Compression in Python (zlib, gzip, zipfile); the compression itself runs in libz."
@@ -343,7 +359,7 @@ struct AOJITImage: Identifiable, Equatable {
             binaries: "_socket (import socket)",
             build: AOJITBuild(file: "aot_py_socket_3.12.15-r0.S", buildId: "d3f34d4d8f288f9f9324bf303dc3b25c8969b533", package: "python3 3.12.15-r0"),
             family: "_socket.cpython-312-aarch64-linux-musl.so",
-            apkSpec: "python3=3.12.15-r0",
+            apkSpec: "python3=3.12.16-r0",
             restorePackages: [],
             coreRole: nil,
             affects: "Network connections in Python: sockets, urllib, http.client and requests."
@@ -354,7 +370,7 @@ struct AOJITImage: Identifiable, Equatable {
             binaries: "select (import select)",
             build: AOJITBuild(file: "aot_py_select_3.12.15-r0.S", buildId: "109bd4dae0f995d654c1e0b4346eba111c6aa8c1", package: "python3 3.12.15-r0"),
             family: "select.cpython-312-aarch64-linux-musl.so",
-            apkSpec: "python3=3.12.15-r0",
+            apkSpec: "python3=3.12.16-r0",
             restorePackages: [],
             coreRole: nil,
             affects: "Waiting on sockets and pipes in Python: subprocess, selectors and asyncio."

@@ -432,10 +432,17 @@ final class OpenAIProvider: LLMProvider {
         !isOAuth && customBaseURL != nil && model.id.lowercased().contains("claude")
     }
 
+    /// [T-relay-claude-identity] Add x-app / anthropic-beta on relay Claude
+    /// requests built by this provider (same gate as the identity prompt).
+    func applyRelayClaudeHeaders(_ request: inout URLRequest) {
+        guard injectsClaudeCodeRelayIdentity else { return }
+        RelayClaudeIdentity.applyHeaders(to: &request)
+    }
+
     /// Prepend the relay identity to the caller's system prompt when needed.
     /// A nil/empty prompt becomes the identity alone (Quick Test sends none).
     func relayIdentitySystemPrompt(_ systemPrompt: String?) -> String? {
-        guard injectsClaudeCodeRelayIdentity else { return systemPrompt }
+        guard injectsClaudeCodeRelayIdentity, RelayClaudeIdentity.isEnabled else { return systemPrompt }
         let identity = Self.claudeCodeRelayIdentity
         guard let sys = systemPrompt, !sys.isEmpty else { return identity }
         if sys.hasPrefix(identity) { return sys }
@@ -1086,6 +1093,7 @@ final class OpenAIProvider: LLMProvider {
         for (key, value) in extraHeaders {
             request.setValue(value, forHTTPHeaderField: key)
         }
+        applyRelayClaudeHeaders(&request)
         // [T-copilot-per-request-headers] The agent loop's own request path —
         // this is where `X-Initiator: agent` actually matters.
         for (key, value) in perRequestHeaders?(body) ?? [:] {
@@ -1262,6 +1270,7 @@ final class OpenAIProvider: LLMProvider {
         for (key, value) in extraHeaders {
             request.setValue(value, forHTTPHeaderField: key)
         }
+        applyRelayClaudeHeaders(&request)
         // [T-copilot-per-request-headers] This builder takes `messages` rather
         // than an assembled body, so hand the hook the same `messages` key the
         // other two sites carry — the closure only ever reads the message list.
@@ -1392,6 +1401,7 @@ final class OpenAIProvider: LLMProvider {
         for (key, value) in extraHeaders {
             request.setValue(value, forHTTPHeaderField: key)
         }
+        applyRelayClaudeHeaders(&request)
         // [T-copilot-per-request-headers] Responses-API shape: the message list
         // travels as `input`, so pass it under that key — the hook checks both.
         for (key, value) in perRequestHeaders?(["input": messages]) ?? [:] {
@@ -1798,6 +1808,7 @@ final class OpenAIProvider: LLMProvider {
         let token = try await getToken()
         applyKeyAuth(&request, token: token)
         for (k, v) in extraHeaders { request.setValue(v, forHTTPHeaderField: k) }
+        applyRelayClaudeHeaders(&request)
         // [T-opencode-every-entry] Per-request headers too (OpenCode session,
         // Copilot), exactly like the conversation builders; without them a
         // passthrough to an OpenCode Go instance is a hard 400.

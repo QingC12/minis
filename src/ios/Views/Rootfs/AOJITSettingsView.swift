@@ -41,23 +41,48 @@ final class AOJITSettingsModel: ObservableObject {
         }
     }
 
-    /// Install the build the image was recorded from with apk, then re-check.
+    /// [T-aojit-fix] Install the build pinned in `apkSpec` from the Alpine
+    /// 3.21 repository with `apk add <pkg>=<version>`, then re-check. The spec
+    /// is the build the repository publishes now, so the download resolves.
+    /// If the repository replaces that build later, apk reports the pinned
+    /// version as missing and we retry with the package's current build
+    /// (`apk add <pkg>`), which family matching still accelerates.
     /// Only called from the confirmation dialog (AOJITSettingsSection).
     func fix(_ image: AOJITImage) {
-        guard let spec = image.apkSpec, fixing == nil else { return }
+        guard let spec = image.apkSpec, let pkg = image.apkName, fixing == nil else { return }
         guard ISHKernel.shared.isBooted else {
             fixError = AppLocalized("The Shell Container is not running yet. Open the terminal once, then try again.")
             return
         }
         fixing = image.id
         fixError = nil
+        fixNotice = nil
         Task.detached(priority: .userInitiated) {
-            let result = ISHShellExecutor.executeCommandSync("apk add \(spec) 2>&1", timeout: 600, lineCallback: nil)
+            var code: Int32 = -1
+            var output = ""
+            var used = spec
+            let pinned = ISHShellExecutor.executeCommandSync("apk add \(spec) 2>&1", timeout: 600, lineCallback: nil)
+            code = pinned.exitCode
+            output = pinned.output
+            // apk says "(no such package)" / "unsatisfiable constraints" when
+            // the pinned build is gone from the repository; network failures
+            // and the like are reported as they are.
+            if code != 0, output.contains("(no such package)") || output.contains("unsatisfiable constraints") {
+                used = pkg
+                let current = ISHShellExecutor.executeCommandSync("apk add \(pkg) 2>&1", timeout: 600, lineCallback: nil)
+                code = current.exitCode
+                output = current.output
+            }
             await MainActor.run {
                 self.fixing = nil
-                if result.exitCode != 0 {
-                    let tail = result.output.split(separator: "\n").suffix(3).joined(separator: "\n")
-                    self.fixError = AppLocalized("apk add \(spec) failed: \(tail)")
+                if code != 0 {
+                    // Keep the ERROR header: the last lines alone lose it.
+                    let lines = output.split(separator: "\n").map(String.init)
+                    let start = lines.lastIndex(where: { $0.hasPrefix("ERROR") }) ?? max(0, lines.count - 4)
+                    let tail = lines[start...].prefix(6).joined(separator: "\n")
+                    self.fixError = AppLocalized("apk add \(used) failed: \(tail)")
+                } else if used != spec {
+                    self.fixNotice = AppLocalized("Installed \(used) from the repository: the pinned \(spec) is no longer published.")
                 }
                 self.refresh()
             }
@@ -158,12 +183,12 @@ struct AOJITSettingsSection: View {
         // user's container, which can replace (even downgrade) an installed
         // package. Say exactly what will be installed and let the user confirm.
         .confirmationDialog(
-            pendingFix.map { AppLocalized("Install \($0.build.package)?") } ?? "",
+            pendingFix.map { AppLocalized("Install \($0.apkTarget ?? $0.build.package)?") } ?? "",
             isPresented: Binding(get: { pendingFix != nil }, set: { if !$0 { pendingFix = nil } }),
             titleVisibility: .visible,
             presenting: pendingFix
         ) { image in
-            Button("Install \(image.build.package)") { model.fix(image) }
+            Button("Install \(image.apkTarget ?? image.build.package)") { model.fix(image) }
             Button("Cancel", role: .cancel) {}
         } message: { image in
             Text("Runs “apk add \(image.apkSpec ?? "")” in the Shell Container. If another version of \(image.name) is installed, it is replaced with this one, which may be older. Other packages are not changed.")
@@ -238,9 +263,9 @@ struct AOJITSettingsSection: View {
                     if model.fixing == image.id {
                         HStack(spacing: 6) { ProgressView().controlSize(.small); Text("Installing…") }
                     } else if case .family = state {
-                        Text("Install \(image.build.package) for full speed")
+                        Text("Install \(image.apkTarget ?? image.build.package) for full speed")
                     } else {
-                        Text("Fix: install \(image.build.package)")
+                        Text("Fix: install \(image.apkTarget ?? image.build.package)")
                     }
                 }
                 .buttonStyle(.bordered)
