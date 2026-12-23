@@ -53,23 +53,34 @@ jobs:
       - name: Install build tools
         run: |
           set -euo pipefail
-          export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_ENV_HINTS=1
-          # [T-ci-tools] Homebrew no longer publishes x86_64 macOS bottles
+          # [T-ci-tools] Homebrew publishes no x86_64 macOS bottles any more
           # (only arm64_* and x86_64_linux), so on macos-15-intel every
-          # `brew install` compiles from source: `llvm` alone runs for hours.
-          # That is what stalled the 1.26 build in this step for 40+ minutes.
-          # Install tools from binary distributions instead:
-          #   meson + ninja -> PyPI wheels (universal2, seconds)
-          #   libarchive + ldid -> small C/C++ source builds (a few minutes)
-          # llvm/lld are only used by the optional iSH VDSO, which comes from
-          # the deps cache; build_ish.sh warns and continues if VDSO fails.
+          # `brew install` compiles from source: `llvm` runs for hours and
+          # `openssl@3` (a dependency of `ldid`) for tens of minutes. That is
+          # what stalled the 1.26 build in this step.
+          # Install prebuilt binaries instead - no brew, no source builds:
+          #   meson  -> pure-Python wheel from PyPI (seconds)
+          #   ninja  -> preinstalled on the runner image (wheel as fallback)
+          #   ldid   -> ProcursusTeam/ldid release binary for this arch
+          # llvm/lld are only used by the optional iSH VDSO, which is restored
+          # from the deps cache; build_ish.sh warns and continues without it.
           python3 -m venv "$RUNNER_TEMP/tools"
-          "$RUNNER_TEMP/tools/bin/pip" install --quiet --disable-pip-version-check meson ninja
+          "$RUNNER_TEMP/tools/bin/pip" install --quiet --disable-pip-version-check meson
           echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
           export PATH="$RUNNER_TEMP/tools/bin:$PATH"
+          command -v ninja >/dev/null || "$RUNNER_TEMP/tools/bin/pip" install --quiet --disable-pip-version-check ninja
           meson --version
           ninja --version
-          brew install libarchive ldid
+          ARCH="$(uname -m)"
+          case "$ARCH" in
+            arm64) LDID_ASSET=ldid_macosx_arm64 ;;
+            x86_64) LDID_ASSET=ldid_macosx_x86_64 ;;
+            *) echo "unsupported arch $ARCH"; exit 1 ;;
+          esac
+          curl -fsSL -o "$RUNNER_TEMP/ldid" \
+            "https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/$LDID_ASSET"
+          chmod +x "$RUNNER_TEMP/ldid"
+          sudo mv "$RUNNER_TEMP/ldid" /usr/local/bin/ldid
           ldid -v 2>&1 | head -3 || true
 
       - name: Metal toolchain
@@ -106,6 +117,19 @@ jobs:
             deps/include
             deps/resources
           key: deps-${{ runner.os }}-${{ hashFiles('deps/build_lame.sh','deps/build_ffmpeg.sh','deps/build_ish.sh','deps/prepare_alpine_rootfs.sh','deps/build_rclone_ios.sh','deps/rclone-mobile/go.mod') }}
+
+      - name: Install libarchive (deps cache miss only)
+        run: |
+          # libarchive is only needed when the native deps cache misses
+          # (prepare_alpine_rootfs.sh builds the host tool fakefsify against
+          # it). On a cache hit this is skipped, so the Intel runner never has
+          # to compile libarchive + libb2/lz4/xz/zstd from source.
+          if [ -f deps/resources/alpine-rootfs.zip ]; then
+            echo "deps cache hit - libarchive not needed"
+          else
+            export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_ENV_HINTS=1
+            brew install libarchive
+          fi
 
       - name: Configure project
         run: cp src/ios/Configs/ProviderCustomization.xcconfig.example src/ios/Configs/ProviderCustomization.xcconfig
