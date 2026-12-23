@@ -52,26 +52,31 @@ jobs:
 
       - name: Install build tools
         run: |
-          set -x
-          brew install ninja meson llvm lld libarchive pkg-config ldid || true
-          command -v go >/dev/null || brew install go
-
-          # Homebrew's llvm formula ships clang without ld.lld; the iSH VDSO
-          # build invokes `clang -fuse-ld=lld` and fails without it.
-          LLVM_BIN="$(brew --prefix llvm)/bin"
-          LLD_BIN="$(brew --prefix lld)/bin"
-          for t in ld.lld lld ld64.lld; do
-            [ -x "$LLD_BIN/$t" ] && ln -sf "$LLD_BIN/$t" "$LLVM_BIN/$t"
-          done
-          ls -l "$LLVM_BIN"/ld*.lld || true
-          "$LLVM_BIN/clang" --version | head -2
-          go version
+          set -euo pipefail
+          export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_ENV_HINTS=1
+          # [T-ci-tools] Homebrew no longer publishes x86_64 macOS bottles
+          # (only arm64_* and x86_64_linux), so on macos-15-intel every
+          # `brew install` compiles from source: `llvm` alone runs for hours.
+          # That is what stalled the 1.26 build in this step for 40+ minutes.
+          # Install tools from binary distributions instead:
+          #   meson + ninja -> PyPI wheels (universal2, seconds)
+          #   libarchive + ldid -> small C/C++ source builds (a few minutes)
+          # llvm/lld are only used by the optional iSH VDSO, which comes from
+          # the deps cache; build_ish.sh warns and continues if VDSO fails.
+          python3 -m venv "$RUNNER_TEMP/tools"
+          "$RUNNER_TEMP/tools/bin/pip" install --quiet --disable-pip-version-check meson ninja
+          echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
+          export PATH="$RUNNER_TEMP/tools/bin:$PATH"
           meson --version
           ninja --version
+          brew install libarchive ldid
           ldid -v 2>&1 | head -3 || true
 
       - name: Metal toolchain
-        run: xcodebuild -downloadComponent MetalToolchain || echo "Metal toolchain unavailable, continuing"
+        run: |
+          # Optional component; cap it so it can never hold the job hostage.
+          perl -e 'alarm shift; exec @ARGV' 600 xcodebuild -downloadComponent MetalToolchain \
+            || echo "Metal toolchain unavailable, continuing"
 
       - name: Install pinned Go
         run: |
