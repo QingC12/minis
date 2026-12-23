@@ -1,0 +1,31 @@
+name: Runner probe
+
+# [T-ci-runner-probe] Dispatched by .work/push_build.sh right before a build.
+# One tiny job per macOS runner label: the label whose job is acquired first is
+# the pool that is free right now. The probe run is cancelled as soon as the
+# winner is known, then build-ipa.yml is dispatched with that label so the real
+# build never sits in a congested queue until GitHub cancels it.
+#
+# Labels (GitHub-hosted standard macOS runners, public repos):
+#   macos-15-intel / macos-26-intel -> Intel x64 pool (4 vCPU)
+#   macos-15 / macos-26             -> Apple silicon arm64 pool (3 vCPU)
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        label:
+          - macos-15-intel
+          - macos-26-intel
+          - macos-15
+          - macos-26
+    runs-on: ${{ matrix.label }}
+    timeout-minutes: 5
+    steps:
+      - name: Report runner
+        run: |
+          echo "label=${{ matrix.label }} arch=$(uname -m) macos=$(sw_vers -productVersion)"

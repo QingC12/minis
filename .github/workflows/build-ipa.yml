@@ -2,23 +2,35 @@ name: Build unsigned IPA
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
+    inputs:
+      runner_label:
+        description: 'macOS runner label picked by .github/workflows/runner-probe.yml'
+        required: true
+        default: 'macos-15-intel'
+        type: choice
+        options:
+          - macos-15-intel
+          - macos-26-intel
+          - macos-15
+          - macos-26
 
+# [T-ci-runner-probe] No push trigger on purpose: every build is dispatched by
+# .work/push_build.sh, which first probes the macOS runner pools and then picks
+# the label whose job was acquired first. A push-triggered run would queue on
+# the hardcoded default label and get cancelled after 15 minutes when that pool
+# is congested (and it would cancel the running build through concurrency).
 concurrency:
   group: ipa-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   build:
-    # [T-ci-runner] GitHub's hosted arm64 macOS pools (macos-26 and macos-15)
-    # were capacity-constrained: jobs sat queued for 15 minutes and were then
-    # cancelled with "The job was not acquired by Runner of type hosted".
-    # macos-15-intel is the x86_64 pool (same Xcode 26 SDKs, far more
-    # capacity); the Go tarball below is picked by `uname -m`, and the app is
+    # [T-ci-runner] Label comes from the probe (dispatch input). Intel pools:
+    # macos-15-intel, macos-26-intel. Apple silicon pools: macos-15, macos-26.
+    # The Go tarball and ldid below are picked by `uname -m`, and the app is
     # cross-compiled for generic/platform=iOS (arm64 device), so the host arch
-    # does not change the product. Do not drop the arch-aware Go step.
-    runs-on: macos-15-intel
+    # does not change the product. Do not drop the arch-aware steps.
+    runs-on: ${{ github.event.inputs.runner_label || 'macos-15-intel' }}
     timeout-minutes: 360
     steps:
       - name: Checkout
@@ -158,9 +170,9 @@ jobs:
           # Swift compilation and restores the previous DerivedData, so a
           # follow-up run only recompiles the changed files. New key every
           # run; restore-keys picks the most recent cache as the base.
-          key: xcode-${{ runner.os }}-${{ github.run_id }}
+          key: xcode-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}
           restore-keys: |
-            xcode-${{ runner.os }}-
+            xcode-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Build app
         run: |
