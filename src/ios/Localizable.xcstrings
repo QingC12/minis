@@ -74613,6 +74613,29 @@
         }
       }
     },
+    "Full speed: the installed version (%@) is served by the image; code unchanged since %@ runs from the image." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Full speed: the installed version (%@) is served by the image; code unchanged since %@ runs from the image."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全速：已安装的版本（%@）由镜像加速，自 %@ 以来未改变的代码从镜像运行。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全速：已安裝的版本（%@）由映像加速，自 %@ 以來未改變的程式碼從映像執行。"
+          }
+        }
+      }
+    },
     "Full-Width Tables" : {
       "extractionState" : "manual",
       "localizations" : {

@@ -444,14 +444,18 @@ check("README keeps the NEON note", readme.contains("NEON"))
 // MARK: - [3e] family matching in the UI
 
 print("\n▶️  3e. the screen explains full / partial / no image")
-check("badges: Full speed (exact / bundled), Partial (family), No image, Not installed, Rejected",
-      sectionSrc.contains("case .matched, .bundled: badge(\"Full speed\", color: .green)") && sectionSrc.contains("case .family: badge(\"Partial\", color: .blue)")
+check("badges: Full speed (exact / bundled / core family), Partial (installable family), No image, Not installed, Rejected",
+      sectionSrc.contains("case .matched, .bundled: badge(\"Full speed\", color: .green)")
+      && sectionSrc.contains("badge(\"Full speed\", color: .green)\n                } else {\n                    badge(\"Partial\", color: .blue)\n                }")
       && sectionSrc.contains("case .mismatch: badge(\"No image\", color: .orange)") && sectionSrc.contains("badge(\"Rejected\", color: .red)"))
 check("each state says what the installed file gets",
       sectionSrc.contains("Text(\"Full speed: this is the recorded build.\")")
       && sectionSrc.contains("Text(\"Full speed: the bundled build is installed.\")")
       && sectionSrc.contains("Text(\"Another version is installed (\\(file)): code unchanged since \\(image.build.package) runs from the image, the rest is emulated.\")")
       && sectionSrc.contains("Text(\"The installed file is not a version this image can serve, so it runs without AOJIT.\")"))
+check("core packages (no apkSpec) read a family hit as full speed",
+      sectionSrc.contains("if image.apkSpec == nil {\n                    Text(\"Full speed: the installed version (\\(file)) is served by the image; code unchanged since \\(image.build.package) runs from the image.\")")
+      && sectionSrc.contains("if image.apkSpec == nil {\n                    badge(\"Full speed\", color: .green)"))
 check("the row names the recorded build and shows real coverage (incl. blocks reused by content)",
       sectionSrc.contains("Text(\"Image recorded from \\(image.build.package)\")")
       && sectionSrc.contains("Text(\"AOT coverage: \\(Self.percent(c.hits, of: c.blocks)) of \\(c.blocks) blocks\")")
@@ -464,7 +468,9 @@ check("footer explains one image per library and partial gain for other versions
       && !sectionSrc.contains("only the exact builds listed benefit"))
 let xc = read(ios.appendingPathComponent("Localizable.xcstrings"))
 for key in ["Full speed", "Partial", "No image", "Image recorded from %@", "Full speed: this is the recorded build.",
-            "Full speed: the bundled build is installed.", "Install %@ for full speed",
+            "Full speed: the bundled build is installed.",
+            "Full speed: the installed version (%@) is served by the image; code unchanged since %@ runs from the image.",
+            "Install %@ for full speed",
             "AOT coverage: %@ of %lld blocks", "%lld of them reused from another version by content"] {
     check("string catalog has \(key)", xc.contains("\"\(key)\" : {"))
 }

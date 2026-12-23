@@ -414,13 +414,16 @@ struct TokenInfoStrip: View {
     private var content: some View {
         HStack(spacing: 5) {
             Image(systemName: "chart.bar.fill")
-                .font(.system(size: 9))
-                .foregroundStyle(ChatColors.tertiaryText)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(ChatColors.secondaryText)
+            // [T-token-strip-font] System font (PingFang for Chinese, SF for
+            // digits) at the tool bar title's weight and colour instead of
+            // the small monospaced tertiary text, which read washed out.
             Text(summary.stripText)
-                .font(.system(size: 10, design: .monospaced))
-                .foregroundStyle(ChatColors.tertiaryText)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(ChatColors.secondaryText)
                 .lineLimit(1)
-                .minimumScaleFactor(0.7)
+                .minimumScaleFactor(0.75)
                 .allowsTightening(true)
         }
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)

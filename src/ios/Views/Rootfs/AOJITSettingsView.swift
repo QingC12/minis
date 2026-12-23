@@ -254,8 +254,19 @@ struct AOJITSettingsSection: View {
             case .bundled:
                 Text("Full speed: the bundled build is installed.").font(.caption2).foregroundStyle(.secondary)
             case .family(let file):
-                Text("Another version is installed (\(file)): code unchanged since \(image.build.package) runs from the image, the rest is emulated.")
-                    .font(.caption2).foregroundStyle(.secondary)
+                // [T-aojit-core-fullspeed] Core packages (musl, busybox, zlib,
+                // OpenSSL) have no apkSpec: Minis ships their recorded build
+                // in the rootfs and `apk upgrade` moves them on, so a family
+                // hit is the best the image can give them. They read as full
+                // speed; packages with an apkSpec keep the Partial wording
+                // and the Fix button that installs the exact bundled build.
+                if image.apkSpec == nil {
+                    Text("Full speed: the installed version (\(file)) is served by the image; code unchanged since \(image.build.package) runs from the image.")
+                        .font(.caption2).foregroundStyle(.secondary)
+                } else {
+                    Text("Another version is installed (\(file)): code unchanged since \(image.build.package) runs from the image, the rest is emulated.")
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
             case .mismatch:
                 Text("The installed file is not a version this image can serve, so it runs without AOJIT.")
                     .font(.caption2).foregroundStyle(.secondary)
@@ -339,7 +350,14 @@ struct AOJITSettingsSection: View {
             // [T-aojit-bundled-fullspeed] Both the recorded build and the
             // bundled build Minis installs show the green full-speed badge.
             case .matched, .bundled: badge("Full speed", color: .green)
-            case .family: badge("Partial", color: .blue)
+            // [T-aojit-core-fullspeed] A core package (apkSpec == nil) has
+            // no bundled package to install: its family hit is full speed.
+            case .family:
+                if image.apkSpec == nil {
+                    badge("Full speed", color: .green)
+                } else {
+                    badge("Partial", color: .blue)
+                }
             case .notInstalled: badge("Not installed", color: .secondary)
             case .mismatch: badge("No image", color: .orange)
             }

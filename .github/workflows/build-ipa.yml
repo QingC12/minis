@@ -149,6 +149,19 @@ jobs:
       - name: Build rclone
         run: test -d deps/frameworks/Rclone.xcframework || ./deps/build_rclone_ios.sh
 
+      - name: Restore Xcode build cache
+        uses: actions/cache@v4
+        with:
+          path: build
+          # [T-ci-speed] Whole-module (-O -wmo) of the 1.7k-file Minis target
+          # took ~68 min on every run. The build below forces incremental
+          # Swift compilation and restores the previous DerivedData, so a
+          # follow-up run only recompiles the changed files. New key every
+          # run; restore-keys picks the most recent cache as the base.
+          key: xcode-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: |
+            xcode-${{ runner.os }}-
+
       - name: Build app
         run: |
           set -o pipefail
@@ -156,8 +169,10 @@ jobs:
             -configuration Release-AppStore \
             -destination 'generic/platform=iOS' \
             -derivedDataPath build \
+            -parallelizeTargets \
             IPHONEOS_DEPLOYMENT_TARGET=16.0 \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            SWIFT_COMPILATION_MODE=incremental \
             build 2>&1 | tee xcodebuild.log
 
       - name: Package IPA
