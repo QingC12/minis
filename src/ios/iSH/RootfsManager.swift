@@ -474,17 +474,31 @@ class RootfsManager {
     func stageFiles(from dir: URL, toLinuxDir linuxDir: String) throws {
         let fm = FileManager.default
         for name in try fm.contentsOfDirectory(atPath: dir.path) {
-            let src = dir.appendingPathComponent(name)
-            var isDir: ObjCBool = false
-            guard fm.fileExists(atPath: src.path, isDirectory: &isDir), !isDir.boolValue else { continue }
-            let relativePath = "\(linuxDir)/\(name)"
-            let dest = dataPath.appendingPathComponent(String(relativePath.dropFirst()))
-            try fm.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
-            if fm.fileExists(atPath: dest.path) { try fm.removeItem(at: dest) }
-            try fm.copyItem(at: src, to: dest)
-            ensureParentDirsInMetaDB(for: relativePath)
-            ensureFakefsMetadata(for: relativePath, isDirectory: false, mode: 0o100644)
+            try stageFile(named: name, from: dir, toLinuxDir: linuxDir)
         }
+    }
+
+    /// [T-aojit-bundle] Same as `stageFiles(from:toLinuxDir:)`, for a chosen
+    /// set of files: AOJIT Fix stages only the packages it is about to install
+    /// (one package's closure), not the whole AOJITPackages directory.
+    func stageFiles(named names: [String], from dir: URL, toLinuxDir linuxDir: String) throws {
+        for name in names {
+            try stageFile(named: name, from: dir, toLinuxDir: linuxDir)
+        }
+    }
+
+    private func stageFile(named name: String, from dir: URL, toLinuxDir linuxDir: String) throws {
+        let fm = FileManager.default
+        let src = dir.appendingPathComponent(name)
+        var isDir: ObjCBool = false
+        guard fm.fileExists(atPath: src.path, isDirectory: &isDir), !isDir.boolValue else { return }
+        let relativePath = "\(linuxDir)/\(name)"
+        let dest = dataPath.appendingPathComponent(String(relativePath.dropFirst()))
+        try fm.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if fm.fileExists(atPath: dest.path) { try fm.removeItem(at: dest) }
+        try fm.copyItem(at: src, to: dest)
+        ensureParentDirsInMetaDB(for: relativePath)
+        ensureFakefsMetadata(for: relativePath, isDirectory: false, mode: 0o100644)
     }
 
     /// Remove the PEP 668 EXTERNALLY-MANAGED marker file from all Python versions.

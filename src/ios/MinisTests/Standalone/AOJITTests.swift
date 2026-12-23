@@ -315,13 +315,21 @@ check("the Fix button only stages the request", sectionSrc.contains("Button {\n 
 check("apk runs only from the dialog's confirm button",
       sectionSrc.components(separatedBy: "model.fix(").count - 1 == 1
       && sectionSrc.contains("Button(\"Install \\(image.apkTarget ?? image.build.package)\") { model.fix(image) }"))
-check("the dialog names the exact apk spec",
-      sectionSrc.contains(".confirmationDialog(") && sectionSrc.contains("Text(\"Runs “apk add \\(image.apkSpec ?? \"\")” in the Shell Container."))
+check("the dialog names the exact install target and that it is bundled",
+      sectionSrc.contains(".confirmationDialog(") && sectionSrc.contains("Text(\"Installs \\(image.apkTarget ?? image.build.package) offline from the signed packages bundled with Minis."))
 check("the dialog can be cancelled", sectionSrc.contains("Button(\"Cancel\", role: .cancel) {}"))
+check("Fix installs the bundled packages offline first",
+      sectionSrc.contains("Bundle.main.url(forResource: \"AOJITPackages\"")
+      && sectionSrc.contains("AOJITBundledPackages.files(for: pkg, in: dir)")
+      && sectionSrc.contains("stageFiles(named: files + [\"install.sh\"]")
+      && sectionSrc.contains("install.sh \\(stage) \\(pkg) \\(args)"))
 check("Fix downloads with apk add and falls back to the current repository build",
       sectionSrc.contains("executeCommandSync(\"apk add \\(spec) 2>&1\", timeout: 600, lineCallback: nil)")
       && sectionSrc.contains("output.contains(\"(no such package)\")")
       && sectionSrc.contains("executeCommandSync(\"apk add \\(pkg) 2>&1\", timeout: 600, lineCallback: nil)"))
+check("Fix shows its result under the row that was tapped",
+      sectionSrc.contains("model.fixErrorFor == image.id") && sectionSrc.contains("model.fixNoticeFor == image.id")
+      && view.contains("@Published var fixErrorFor: String?") && view.contains("@Published var fixNoticeFor: String?"))
 
 // MARK: - [3c] plan B: restore a core package to the bundled build
 

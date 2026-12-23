@@ -1,6 +1,121 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Relay Claude Identity Compatibility" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Relay Claude Identity Compatibility"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "中转站 Claude 身份兼容"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "中轉站 Claude 身份相容"
+          }
+        }
+      }
+    },
+    "Sends the Claude Code client identity to custom Claude endpoints: the system prompt identity, x-app, anthropic-beta and metadata.user_id. Turn off if a relay rejects them." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sends the Claude Code client identity to custom Claude endpoints: the system prompt identity, x-app, anthropic-beta and metadata.user_id. Turn off if a relay rejects them."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "向自定义 Claude 接口发送 Claude Code 客户端身份：系统提示中的身份声明、x-app、anthropic-beta 与 metadata.user_id。如果中转站拒绝这些标识，可将其关闭。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "向自訂 Claude 介面傳送 Claude Code 用戶端身分：系統提示中的身分宣告、x-app、anthropic-beta 與 metadata.user_id。如果中轉站拒絕這些標識，可將其關閉。"
+          }
+        }
+      }
+    },
+    "Installed %@ from the packages bundled with Minis." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installed %@ from the packages bundled with Minis."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已从 Minis 内置的软件包安装 %@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已從 Minis 內建的軟體套件安裝 %@。"
+          }
+        }
+      }
+    },
+    "Installed %@ from the repository: the pinned %@ is no longer published." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installed %@ from the repository: the pinned %@ is no longer published."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已从软件源安装 %1$@：原先锁定的 %2$@ 已不再提供。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已從軟體源安裝 %1$@：原先鎖定的 %2$@ 已不再提供。"
+          }
+        }
+      }
+    },
+    "Installs %@ offline from the signed packages bundled with Minis. If another version of %@ is installed, it is replaced with this one. Packages it depends on are installed too; nothing else is changed." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installs %@ offline from the signed packages bundled with Minis. If another version of %@ is installed, it is replaced with this one. Packages it depends on are installed too; nothing else is changed."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "离线安装 Minis 内置的签名软件包 %1$@。如果已安装其他版本的 %2$@，会被替换为此版本。它依赖的软件包也会一并安装；其他内容不受影响。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "離線安裝 Minis 內建的簽章軟體套件 %1$@。如果已安裝其他版本的 %2$@，會被替換為此版本。它依賴的軟體套件也會一併安裝；其他內容不受影響。"
+          }
+        }
+      }
+    },
     "Client identity" : {
       "extractionState" : "manual",
       "localizations" : {

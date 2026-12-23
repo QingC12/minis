@@ -77,8 +77,11 @@ struct BridgedAssistantFooterV3: View {
                     }
                     TypingIndicator()
                 }
-                // [FEAT-261025-03] Measurable as the last line, for the
-                // tool preview tuck.
+                // [FEAT-261025-03] Measurable as a line, for the tool preview
+                // tuck. [T-usage-occlusion] The bottom-most marker in the row
+                // decides; when the usage row below is shown, that row's
+                // marker is lower and wins, so the footer is not tucked down
+                // under the floating tool bar by this shorter line.
                 .background(TailLineMarker())
             }
 
@@ -125,6 +128,12 @@ struct BridgedAssistantFooterV3: View {
                             .opacity(autoShowsReplyUsage ? 1 : (bridge.usageContentVisible ? 1 : 0))
                     }
                 }
+                // [T-usage-occlusion] The usage row is the footer's bottom-most
+                // line: it spans the full width (the time sits at the trailing
+                // edge), so the tool-preview tuck measures THIS line and sees
+                // no room beside the thumbnail — the line stays above the
+                // floating tool bar instead of sliding under it, clipped.
+                .background(TailLineMarker())
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -22,6 +22,11 @@ final class AOJITSettingsModel: ObservableObject {
     @Published var fixing: String?
     @Published var fixError: String?
     @Published var fixNotice: String?
+    /// [T-aojit-bundle] Which row the error / notice belongs to, so it is
+    /// shown right under that row's button instead of at the bottom of the
+    /// whole section (off screen when the user is scrolled to the top rows).
+    @Published var fixErrorFor: String?
+    @Published var fixNoticeFor: String?
 
     func setEnabled(_ on: Bool) {
         ISHKernel.setAOJITEnabled(on)
@@ -41,37 +46,68 @@ final class AOJITSettingsModel: ObservableObject {
         }
     }
 
-    /// [T-aojit-fix] Install the build pinned in `apkSpec` from the Alpine
-    /// 3.21 repository with `apk add <pkg>=<version>`, then re-check. The spec
-    /// is the build the repository publishes now, so the download resolves.
-    /// If the repository replaces that build later, apk reports the pinned
-    /// version as missing and we retry with the package's current build
+    /// [T-aojit-bundle] Install the build pinned in `apkSpec` from the signed
+    /// Alpine packages bundled with the app (AOJITPackages/: the package and
+    /// its whole dependency closure), staged into the container and installed
+    /// offline by install.sh (`apk add --no-network`). Works without network
+    /// and never fails because the repository moved on.
+    /// When the bundle has no entry for the package, or the bundled install
+    /// fails (a package in the container that conflicts with it), falls back
+    /// to `apk add <spec>` from the repository, then to the current build
     /// (`apk add <pkg>`), which family matching still accelerates.
     /// Only called from the confirmation dialog (AOJITSettingsSection).
     func fix(_ image: AOJITImage) {
         guard let spec = image.apkSpec, let pkg = image.apkName, fixing == nil else { return }
         guard ISHKernel.shared.isBooted else {
             fixError = AppLocalized("The Shell Container is not running yet. Open the terminal once, then try again.")
+            fixErrorFor = image.id
+            fixNoticeFor = nil
             return
         }
         fixing = image.id
         fixError = nil
         fixNotice = nil
+        fixErrorFor = nil
+        fixNoticeFor = nil
+        let target = image.apkTarget ?? image.build.package
         Task.detached(priority: .userInitiated) {
+            let stage = "/var/cache/minis-aojit/packages"
             var code: Int32 = -1
             var output = ""
             var used = spec
-            let pinned = ISHShellExecutor.executeCommandSync("apk add \(spec) 2>&1", timeout: 600, lineCallback: nil)
-            code = pinned.exitCode
-            output = pinned.output
-            // apk says "(no such package)" / "unsatisfiable constraints" when
-            // the pinned build is gone from the repository; network failures
-            // and the like are reported as they are.
-            if code != 0, output.contains("(no such package)") || output.contains("unsatisfiable constraints") {
-                used = pkg
-                let current = ISHShellExecutor.executeCommandSync("apk add \(pkg) 2>&1", timeout: 600, lineCallback: nil)
-                code = current.exitCode
-                output = current.output
+            var bundled = false
+            if let dir = Bundle.main.url(forResource: "AOJITPackages", withExtension: nil),
+               let files = AOJITBundledPackages.files(for: pkg, in: dir) {
+                bundled = true
+                do {
+                    try RootfsManager.shared.stageFiles(named: files + ["install.sh"], from: dir, toLinuxDir: stage)
+                    let args = files.map { "\(stage)/\($0)" }.joined(separator: " ")
+                    let result = ISHShellExecutor.executeCommandSync(
+                        "sh \(stage)/install.sh \(stage) \(pkg) \(args) 2>&1; rc=$?; rm -rf \(stage); exit $rc",
+                        timeout: 900, lineCallback: nil)
+                    code = result.exitCode
+                    output = result.output
+                } catch {
+                    output = error.localizedDescription
+                }
+            }
+            if code != 0 {
+                // No bundle entry, or the bundled install failed (a package in
+                // the container that conflicts with it): try the repository.
+                bundled = false
+                used = spec
+                let pinned = ISHShellExecutor.executeCommandSync("apk add \(spec) 2>&1", timeout: 600, lineCallback: nil)
+                code = pinned.exitCode
+                output = pinned.output
+                // apk says "(no such package)" / "unsatisfiable constraints" when
+                // the pinned build is gone from the repository; network failures
+                // and the like are reported as they are.
+                if code != 0, output.contains("(no such package)") || output.contains("unsatisfiable constraints") {
+                    used = pkg
+                    let current = ISHShellExecutor.executeCommandSync("apk add \(pkg) 2>&1", timeout: 600, lineCallback: nil)
+                    code = current.exitCode
+                    output = current.output
+                }
             }
             await MainActor.run {
                 self.fixing = nil
@@ -81,8 +117,13 @@ final class AOJITSettingsModel: ObservableObject {
                     let start = lines.lastIndex(where: { $0.hasPrefix("ERROR") }) ?? max(0, lines.count - 4)
                     let tail = lines[start...].prefix(6).joined(separator: "\n")
                     self.fixError = AppLocalized("apk add \(used) failed: \(tail)")
+                    self.fixErrorFor = image.id
+                } else if bundled {
+                    self.fixNotice = AppLocalized("Installed \(target) from the packages bundled with Minis.")
+                    self.fixNoticeFor = image.id
                 } else if used != spec {
                     self.fixNotice = AppLocalized("Installed \(used) from the repository: the pinned \(spec) is no longer published.")
+                    self.fixNoticeFor = image.id
                 }
                 self.refresh()
             }
@@ -98,15 +139,21 @@ final class AOJITSettingsModel: ObservableObject {
         guard !image.restorePackages.isEmpty, fixing == nil else { return }
         guard ISHKernel.shared.isBooted else {
             fixError = AppLocalized("The Shell Container is not running yet. Open the terminal once, then try again.")
+            fixErrorFor = image.id
+            fixNoticeFor = nil
             return
         }
         guard let bundled = Bundle.main.url(forResource: "AOJITRestore", withExtension: nil) else {
             fixError = AppLocalized("The bundled packages are missing from this build of the app.")
+            fixErrorFor = image.id
+            fixNoticeFor = nil
             return
         }
         fixing = image.id
         fixError = nil
         fixNotice = nil
+        fixErrorFor = nil
+        fixNoticeFor = nil
         let target = image.build.package
         let packages = image.restorePackages.joined(separator: " ")
         Task.detached(priority: .userInitiated) {
@@ -136,6 +183,8 @@ final class AOJITSettingsModel: ObservableObject {
                 case 14: self.fixError = AppLocalized("The install and the rollback both failed. The previous packages are kept: run “apk add /var/cache/minis-aojit/rollback/*.apk” in the terminal.\n\(tail)")
                 default: self.fixError = AppLocalized("Restoring \(target) failed: \(tail)")
                 }
+                if self.fixError != nil { self.fixErrorFor = image.id }
+                if self.fixNotice != nil { self.fixNoticeFor = image.id }
                 self.refresh()
             }
         }
@@ -159,10 +208,10 @@ struct AOJITSettingsSection: View {
                 ForEach(AOJITImage.catalog) { image in
                     row(image)
                 }
-                if let error = model.fixError {
+                if let error = model.fixError, model.fixErrorFor == nil {
                     Text(error).font(.caption).foregroundStyle(.red)
                 }
-                if let notice = model.fixNotice {
+                if let notice = model.fixNotice, model.fixNoticeFor == nil {
                     Text(notice).font(.caption).foregroundStyle(.green)
                 }
             }
@@ -191,7 +240,7 @@ struct AOJITSettingsSection: View {
             Button("Install \(image.apkTarget ?? image.build.package)") { model.fix(image) }
             Button("Cancel", role: .cancel) {}
         } message: { image in
-            Text("Runs “apk add \(image.apkSpec ?? "")” in the Shell Container. If another version of \(image.name) is installed, it is replaced with this one, which may be older. Other packages are not changed.")
+            Text("Installs \(image.apkTarget ?? image.build.package) offline from the signed packages bundled with Minis. If another version of \(image.name) is installed, it is replaced with this one. Packages it depends on are installed too; nothing else is changed.")
         }
         // [T-aojit-restore] Plan B for a core package: a warning, not a plain
         // confirmation. The destructive button is the only way to start it.
@@ -271,6 +320,14 @@ struct AOJITSettingsSection: View {
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 .disabled(model.fixing != nil)
+                if model.fixErrorFor == image.id, let error = model.fixError {
+                    Text(error).font(.caption).foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if model.fixNoticeFor == image.id, let notice = model.fixNotice {
+                    Text(notice).font(.caption).foregroundStyle(.green)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
         .padding(.vertical, 2)

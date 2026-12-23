@@ -16,6 +16,8 @@ captures/
 *.apk
 # [T-aojit-restore] original signed Alpine packages bundled with the iOS app
 !src/ios/AOJITRestore/*.apk
+# [T-aojit-bundle] signed Alpine packages bundled for AOJIT Fix (offline install)
+!src/ios/AOJITPackages/*.apk
 output-metadata.json
 
 # IntelliJ

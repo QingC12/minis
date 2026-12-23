@@ -47,12 +47,13 @@ struct AOJITImage: Identifiable, Equatable {
     /// fnmatch() pattern over file names this image also serves (the image's
     /// own family pattern, written by gen.py: libz.so.1.3.1 -> "libz.so.1*").
     let family: String
-    /// `apk add` spec for modules the user installs themselves. [T-aojit-fix]
+    /// `apk add` spec for modules the user installs themselves. [T-aojit-bundle]
     /// Pinned to the build currently published in the Alpine 3.21 repository
-    /// (checked against main/community APKINDEX for aarch64), so
-    /// `apk add <spec>` downloads the exact file from dl-cdn.alpinelinux.org.
-    /// Fix falls back to the package's current repository build if that
-    /// build is replaced later; family matching still serves it.
+    /// (checked against main/community APKINDEX for aarch64), and bundled
+    /// with the app in AOJITPackages/ together with its dependency closure,
+    /// so Fix installs offline and never 404s when the repository moves on.
+    /// If the app bundle has no entry for the package, Fix falls back to
+    /// `apk add <spec>` from the repository (then to the current build).
     /// nil for core packages bundled with the rootfs (musl, busybox, zlib,
     /// OpenSSL): their bundled builds are no longer in the repository, and
     /// other versions are served by family matching.
@@ -499,5 +500,21 @@ struct AOJITRuntimeStatus {
                 hits[parts[0]] = Coverage(blocks: blocks, hits: hit, moved: moved)
             }
         }
+    }
+}
+
+/// [T-aojit-bundle] Reads AOJITPackages/manifest.json in the app bundle: the
+/// package name -> apk file names (the package and its dependency closure)
+/// that Fix stages and installs offline with install.sh.
+enum AOJITBundledPackages {
+    /// File names to install for `package` (e.g. "python3"), or nil when the
+    /// app bundle has no manifest entry for it.
+    static func files(for package: String, in dir: URL) -> [String]? {
+        let url = dir.appendingPathComponent("manifest.json")
+        guard let data = try? Data(contentsOf: url),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let entry = obj[package] as? [String: Any],
+              let files = entry["files"] as? [String], !files.isEmpty else { return nil }
+        return files
     }
 }
