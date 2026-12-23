@@ -438,6 +438,16 @@ enum TokenInfoStripSettings {
     static let defaultValue: TokenInfoStripStyle = .toolbar
 }
 
+/// [T-token-info-strip-grid] One cell of the two-row token strip: a localized
+/// label plus an already formatted value. A counter with no value yet shows
+/// `TokenInfoSummary.placeholder` ("—") instead of disappearing, so the grid
+/// keeps the same number of columns while a reply streams.
+struct TokenInfoField: Equatable, Identifiable {
+    let id: String
+    let label: String
+    let value: String
+}
+
 /// [T-token-info-strip] Live figures for the strip between the floating tool
 /// bar and the composer. Published by `AIChatViewModel.publishTokenInfoSummary`.
 struct TokenInfoSummary: Equatable {
@@ -448,10 +458,52 @@ struct TokenInfoSummary: Equatable {
     var contextUsed: Int = 0
     var contextWindow: Int = 0
     var tokensPerSecond: Double = 0
+
+    /// Shown for a counter that has no value yet (see TokenInfoField).
+    static let placeholder = "—"
+
+    var contextLabel: String { AppLocalized("Context") }
+    var speedLabel: String { AppLocalized("Speed") }
+
+    var contextValue: String {
+        guard contextUsed > 0 else { return Self.placeholder }
+        if contextWindow > 0 {
+            return "\(TokenCountFormatter.short(contextUsed))/\(TokenCountFormatter.short(contextWindow))"
+        }
+        return TokenCountFormatter.short(contextUsed)
+    }
+
+    var speedValue: String {
+        guard tokensPerSecond > 0 else { return Self.placeholder }
+        return String(format: "%.1f", tokensPerSecond) + " " + AppLocalized("tok/s")
+    }
+
+    var counterFields: [TokenInfoField] {
+        [
+            counterField("input", AppLocalized("Input"), input),
+            counterField("output", AppLocalized("Output"), output),
+            counterField("cacheRead", AppLocalized("Cache R"), cacheRead),
+            counterField("cacheWrite", AppLocalized("Cache W"), cacheWrite),
+        ]
+    }
+
+    private func counterField(_ id: String, _ label: String, _ count: Int) -> TokenInfoField {
+        TokenInfoField(id: id, label: label,
+                       value: count > 0 ? TokenCountFormatter.short(count) : Self.placeholder)
+    }
 }
 
 enum TokenCountFormatter {
+    /// [T-token-info-strip-grid] Carries into `M` past a million so long
+    /// session totals ("3290.0k") stay short enough for one grid cell.
     static func short(_ count: Int) -> String {
+        if count >= 1_000_000 {
+            let m = Double(count) / 1_000_000.0
+            var s = String(format: "%.2f", m)
+            while s.hasSuffix("0") { s.removeLast() }
+            if s.hasSuffix(".") { s.removeLast() }
+            return s + "M"
+        }
         if count >= 1000 {
             let k = Double(count) / 1000.0
             return k.truncatingRemainder(dividingBy: 1) == 0

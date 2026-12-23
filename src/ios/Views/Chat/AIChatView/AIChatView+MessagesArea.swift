@@ -390,17 +390,23 @@ struct TokenInfoStrip: View {
     let summary: TokenInfoSummary
     var style: TokenInfoStripStyle = .toolbar
 
+    /// [T-token-info-strip-grid] Minimum label slot (three CJK glyphs at 12pt):
+    /// every value starts at the same x inside its cell, so the columns line up
+    /// vertically and a changing number never moves the label next to it.
+    private let labelMinWidth: CGFloat = 36
+    private let columnSpacing: CGFloat = 8
+
     var body: some View {
         Group {
             switch style {
             case .toolbar:
-                content
+                toolbarContent
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
                     .frame(maxWidth: .infinity, minHeight: 32)
                     .modifier(ToolStatusBarSurface())
             case .capsule:
-                content
+                capsuleContent
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
                     .background(Capsule(style: .continuous).fill(ChatColors.userBubble.opacity(0.6)))
@@ -411,14 +417,67 @@ struct TokenInfoStrip: View {
         .accessibilityIdentifier("tokenInfoStrip")
     }
 
-    private var content: some View {
+    /// [T-token-info-strip-grid] Two fixed rows over a four-column grid:
+    /// context + speed on the first row (each spanning two columns), the four
+    /// counters on the second. Equal-width flexible cells + monospaced digits
+    /// + "—" placeholders keep every column in place while numbers tick, carry
+    /// over from k to M, or a counter starts reporting.
+    private var toolbarContent: some View {
+        HStack(alignment: .top, spacing: 5) {
+            Image(systemName: "chart.bar.fill")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(ChatColors.secondaryText)
+                .padding(.top, 1.5)
+            // [T-token-strip-font] System font (PingFang for Chinese, SF for
+            // digits) at the tool bar title's weight and colour instead of
+            // the small monospaced tertiary text, which read washed out.
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: columnSpacing) {
+                    fieldCell(summary.contextLabel, summary.contextValue)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    fieldCell(summary.speedLabel, summary.speedValue)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                HStack(spacing: columnSpacing) {
+                    ForEach(summary.counterFields) { field in
+                        fieldCell(field.label, field.value)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+    }
+
+    /// Label in a fixed-width slot + value with tabular digits. The value is
+    /// the only flexible text in the cell, so when a long figure overflows it
+    /// shrinks inside its own cell and no other column moves.
+    private func fieldCell(_ label: String, _ value: String) -> some View {
+        HStack(spacing: 4) {
+            Text(label)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(ChatColors.secondaryText)
+                .lineLimit(1)
+                .frame(minWidth: labelMinWidth, alignment: .leading)
+                .layoutPriority(1)
+            Text(value)
+                .font(.system(size: 12, weight: .medium))
+                .monospacedDigit()
+                .foregroundStyle(ChatColors.secondaryText)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .allowsTightening(true)
+        }
+    }
+
+    /// The capsule style stays a single compact line (its pill is short);
+    /// zero-valued parts are omitted there, as before.
+    private var capsuleContent: some View {
         HStack(spacing: 5) {
             Image(systemName: "chart.bar.fill")
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(ChatColors.secondaryText)
-            // [T-token-strip-font] System font (PingFang for Chinese, SF for
-            // digits) at the tool bar title's weight and colour instead of
-            // the small monospaced tertiary text, which read washed out.
             Text(summary.stripText)
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(ChatColors.secondaryText)

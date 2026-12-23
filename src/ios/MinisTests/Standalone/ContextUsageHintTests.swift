@@ -70,6 +70,13 @@ struct ContextUsage: Equatable {
 }
 enum TokenCountFormatter {
     static func short(_ count: Int) -> String {
+        if count >= 1_000_000 {
+            let m = Double(count) / 1_000_000.0
+            var s = String(format: "%.2f", m)
+            while s.hasSuffix("0") { s.removeLast() }
+            if s.hasSuffix(".") { s.removeLast() }
+            return s + "M"
+        }
         if count >= 1000 {
             let k = Double(count) / 1000.0
             return k.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(k))k" : String(format: "%.1fk", k)
@@ -101,6 +108,11 @@ checkEq("1000 → 1k", TokenCountFormatter.short(1000), "1k")
 checkEq("1234 → 1.2k", TokenCountFormatter.short(1234), "1.2k")
 checkEq("124000 → 124k", TokenCountFormatter.short(124_000), "124k")
 checkEq("200000 → 200k", TokenCountFormatter.short(200_000), "200k")
+// [T-token-info-strip-grid] k→M carry-over keeps the strip's cells short.
+checkEq("1050000 → 1.05M", TokenCountFormatter.short(1_050_000), "1.05M")
+checkEq("3290000 → 3.29M", TokenCountFormatter.short(3_290_000), "3.29M")
+checkEq("7000000 → 7M", TokenCountFormatter.short(7_000_000), "7M")
+checkEq("999999 → 1M", TokenCountFormatter.short(999_999), "1M")
 
 print("\n▶️  number segments are found by exact string, in any word order")
 let pct = "62%", size = "124k/200k"
@@ -200,6 +212,30 @@ check("the carousel stops when the line is consumed, retired, replaced, or the v
 check("VoiceOver hears the whole line (both pages) from the accessibility label",
       bar.contains("label.accessibilityLabel = hint.text"))
 check("no Android file touched by this feature", !FileManager.default.fileExists(atPath: root + "../android/CONTEXT_USAGE_MARKER"))
+
+// [T-token-info-strip-grid] Two-row fixed grid: equal flexible cells, fixed
+// label slot, tabular digits, "—" placeholders, capsule still one line.
+check("token strip: two fixed rows, context+speed over the four counters",
+      view.contains("fieldCell(summary.contextLabel, summary.contextValue)")
+      && view.contains("fieldCell(summary.speedLabel, summary.speedValue)")
+      && view.contains("ForEach(summary.counterFields) { field in"))
+check("token strip: fixed label slot + monospaced digits + per-cell shrink",
+      view.contains("private func fieldCell(_ label: String, _ value: String) -> some View")
+      && view.contains(".frame(minWidth: labelMinWidth, alignment: .leading)")
+      && view.contains(".monospacedDigit()")
+      && view.contains(".minimumScaleFactor(0.75)"))
+check("token strip: zero counters keep a — placeholder instead of vanishing",
+      models.contains("static let placeholder = \"—\"")
+      && models.contains("value: count > 0 ? TokenCountFormatter.short(count) : Self.placeholder")
+      && models.contains("return Self.placeholder"))
+check("token strip: M carry-over lives in the shared formatter",
+      models.contains("if count >= 1_000_000 {") && models.contains("return s + \"M\""))
+check("token strip: compact cache labels and unit localized",
+      xc.contains("\"Cache R\" : {") && xc.contains("\"Cache W\" : {") && xc.contains("\"tok/s\" : {")
+      && xc.contains("\"value\" : \"缓存读\"") && xc.contains("\"value\" : \"缓存写\"")
+      && xc.contains("\"value\" : \"token/秒\""))
+check("token strip: capsule style still renders the single-line stripText",
+      view.contains("Text(summary.stripText)"))
 
 print(failures == 0 ? "\n✅ All context-usage hint tests passed" : "\n❌ \(failures) failure(s)")
 exit(failures == 0 ? 0 : 1)

@@ -205332,6 +205332,29 @@
         }
       }
     },
+    "tok/s" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "tok/s"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "token/秒"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "token/秒"
+          }
+        }
+      }
+    },
     "timed out" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -254862,6 +254885,29 @@
         }
       }
     },
+    "Cache R" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cache R"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "缓存读"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "快取讀"
+          }
+        }
+      }
+    },
     "Cache Read" : {
       "localizations" : {
         "ar" : {
@@ -255006,6 +255052,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "緩存讀取"
+          }
+        }
+      }
+    },
+    "Cache W" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cache W"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "缓存写"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "快取寫"
           }
         }
       }
