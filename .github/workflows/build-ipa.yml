@@ -173,6 +173,7 @@ jobs:
           key: xcode-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}
           restore-keys: |
             xcode-${{ runner.os }}-${{ runner.arch }}-
+            xcode-${{ runner.os }}-
 
       - name: Build app
         run: |
