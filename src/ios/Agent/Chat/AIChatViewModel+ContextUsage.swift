@@ -82,6 +82,34 @@ extension AIChatViewModel {
         let next: ContextUsage? = (used > 0 && window > 0)
             ? ContextUsage(usedTokens: used, windowTokens: window) : nil
         if next != contextUsage { contextUsage = next }
+        publishTokenInfoSummary()
+    }
+
+    /// [T-token-info-strip] Recompute the live token figures shown in the
+    /// strip between the floating tool bar and the composer. Hidden (nil) in
+    /// a new chat and until the conversation has actually used tokens; once a
+    /// session has messages and reported usage, it follows the session totals
+    /// (updated per API call) and the live context size.
+    func publishTokenInfoSummary() {
+        let context = contextUsage
+        let used = context?.usedTokens ?? sessionTokenStats.context
+        let window = context?.windowTokens ?? (currentModelContextWindow ?? 0)
+        let hasTokens = sessionInputTokens > 0 || sessionOutputTokens > 0
+            || sessionCacheReadTokens > 0 || sessionCacheWriteTokens > 0 || used > 0
+        guard !messages.isEmpty, hasTokens else {
+            if tokenInfoSummary != nil { tokenInfoSummary = nil }
+            return
+        }
+        let next = TokenInfoSummary(
+            input: sessionInputTokens,
+            output: sessionOutputTokens,
+            cacheRead: sessionCacheReadTokens,
+            cacheWrite: sessionCacheWriteTokens,
+            contextUsed: used,
+            contextWindow: window,
+            tokensPerSecond: sessionOutputTokensPerSecond
+        )
+        if next != tokenInfoSummary { tokenInfoSummary = next }
     }
 
     /// [T-ctx-usage-after-compact] Called when a compaction (manual or

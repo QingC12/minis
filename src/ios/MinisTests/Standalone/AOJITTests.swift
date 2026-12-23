@@ -287,24 +287,29 @@ for i in images {
 let stale = ((try? FileManager.default.contentsOfDirectory(atPath: aotDir.path)) ?? []).filter { $0.hasSuffix(".S") && !images.map(\.file).contains($0) }
 check("no stale images left in deps/aot (found: \(stale))", stale.isEmpty)
 
-// Port of AOJITModuleProbe.match: build-id first, then the family pattern.
-enum St: Equatable { case matched, family(String), mismatch }
-func match(_ found: String?, file: String, bid: String, family: String) -> St {
+// Port of AOJITModuleProbe.match: build-id first, then the bundled build, then the family pattern.
+enum St: Equatable { case matched, bundled, family(String), mismatch }
+func match(_ found: String?, file: String, bid: String, family: String, bundled: Bool = false) -> St {
     if let found, found == bid { return .matched }
+    if bundled { return .bundled }
     if fnmatch(family, file, 0) == 0 { return .family(file) }
     return .mismatch
 }
 let zb = "0b23d104a896ab2e7e3a8144b70175fb3ce8cbd9"
 check("the recorded build → full speed", match(zb, file: "libz.so.1.3.1", bid: zb, family: "libz.so.1*") == .matched)
+check("the bundled build (another build-id, same bundled package version) → full speed",
+      match("2845aa4d", file: "libpython3.12.so.1.0", bid: "d644d658", family: "libpython3.12.so.1*", bundled: true) == .bundled
+      && match("2845aa4d", file: "libpython3.12.so.1.0", bid: "d644d658", family: "libpython3.12.so.1*", bundled: false) == .family("libpython3.12.so.1.0"))
 check("another version in the family → partial (zlib 1.3.2)", match("cde0", file: "libz.so.1.3.2", bid: zb, family: "libz.so.1*") == .family("libz.so.1.3.2"))
 check("a soname bump leaves the family → no image", match("ffff", file: "libz.so.2.0.0", bid: zb, family: "libz.so.1*") == .mismatch)
 check("an exact-name family (programs): busybox r14 → partial, other names → no image",
       match("2aa6", file: "busybox", bid: "2f8b", family: "busybox") == .family("busybox")
       && match("2aa6", file: "busybox.static", bid: "2f8b", family: "busybox") == .mismatch)
-check("source: probe applies build-id, then family, on the resolved file name",
+check("source: probe applies build-id, then the bundled build, then family, on the resolved file name",
       view.contains("if let found, found == image.build.buildId { return .matched(image.build) }")
+      && view.contains("if bundled { return .bundled(image.build) }")
       && view.contains("if image.servesFamily(file) { return .family(file: file) }")
-      && view.contains("return match(buildId(inELF: head), file: (path as NSString).lastPathComponent, in: image)")
+      && view.contains("return match(buildId(inELF: head), file: (path as NSString).lastPathComponent, in: image, bundled: bundled)")
       && view.contains("fnmatch(family, fileName, 0) == 0"))
 
 // MARK: - [3b] Fix asks first
@@ -323,10 +328,11 @@ check("Fix installs the bundled packages offline first",
       && sectionSrc.contains("AOJITBundledPackages.files(for: pkg, in: dir)")
       && sectionSrc.contains("stageFiles(named: files + [\"install.sh\"]")
       && sectionSrc.contains("install.sh \\(stage) \\(pkg) \\(args)"))
-check("Fix downloads with apk add and falls back to the current repository build",
-      sectionSrc.contains("executeCommandSync(\"apk add \\(spec) 2>&1\", timeout: 600, lineCallback: nil)")
-      && sectionSrc.contains("output.contains(\"(no such package)\")")
-      && sectionSrc.contains("executeCommandSync(\"apk add \\(pkg) 2>&1\", timeout: 600, lineCallback: nil)"))
+check("Fix installs only the bundled packages (no online fallback to newer repository builds)",
+      !sectionSrc.contains("executeCommandSync(\"apk add \\(spec) 2>&1\"")
+      && !sectionSrc.contains("executeCommandSync(\"apk add \\(pkg) 2>&1\"")
+      && !sectionSrc.contains("output.contains(\"(no such package)\")")
+      && sectionSrc.contains("is not bundled with this build of Minis."))
 check("Fix shows its result under the row that was tapped",
       sectionSrc.contains("model.fixErrorFor == image.id") && sectionSrc.contains("model.fixNoticeFor == image.id")
       && view.contains("@Published var fixErrorFor: String?") && view.contains("@Published var fixNoticeFor: String?"))
@@ -438,11 +444,12 @@ check("README keeps the NEON note", readme.contains("NEON"))
 // MARK: - [3e] family matching in the UI
 
 print("\n▶️  3e. the screen explains full / partial / no image")
-check("badges: Ready (exact), Partial (family), No image, Not installed, Rejected",
-      sectionSrc.contains("case .matched: badge(\"Ready\", color: .green)") && sectionSrc.contains("case .family: badge(\"Partial\", color: .blue)")
+check("badges: Full speed (exact / bundled), Partial (family), No image, Not installed, Rejected",
+      sectionSrc.contains("case .matched, .bundled: badge(\"Full speed\", color: .green)") && sectionSrc.contains("case .family: badge(\"Partial\", color: .blue)")
       && sectionSrc.contains("case .mismatch: badge(\"No image\", color: .orange)") && sectionSrc.contains("badge(\"Rejected\", color: .red)"))
 check("each state says what the installed file gets",
       sectionSrc.contains("Text(\"Full speed: this is the recorded build.\")")
+      && sectionSrc.contains("Text(\"Full speed: the bundled build is installed.\")")
       && sectionSrc.contains("Text(\"Another version is installed (\\(file)): code unchanged since \\(image.build.package) runs from the image, the rest is emulated.\")")
       && sectionSrc.contains("Text(\"The installed file is not a version this image can serve, so it runs without AOJIT.\")"))
 check("the row names the recorded build and shows real coverage (incl. blocks reused by content)",
@@ -451,12 +458,13 @@ check("the row names the recorded build and shows real coverage (incl. blocks re
       && sectionSrc.contains("Text(\"\\(c.moved) of them reused from another version by content\")"))
 check("in the family state the Fix is offered as the way to full speed",
       sectionSrc.contains("case .notInstalled, .mismatch, .family: return true")
-      && sectionSrc.contains("Text(\"Install \\(image.build.package) for full speed\")"))
+      && sectionSrc.contains("Text(\"Install \\(image.apkTarget ?? image.build.package) for full speed\")"))
 check("footer explains one image per library and partial gain for other versions",
       sectionSrc.contains("Each library has one image, recorded from the build listed: that build runs at full speed.")
       && !sectionSrc.contains("only the exact builds listed benefit"))
 let xc = read(ios.appendingPathComponent("Localizable.xcstrings"))
-for key in ["Partial", "No image", "Image recorded from %@", "Full speed: this is the recorded build.", "Install %@ for full speed",
+for key in ["Full speed", "Partial", "No image", "Image recorded from %@", "Full speed: this is the recorded build.",
+            "Full speed: the bundled build is installed.", "Install %@ for full speed",
             "AOT coverage: %@ of %lld blocks", "%lld of them reused from another version by content"] {
     check("string catalog has \(key)", xc.contains("\"\(key)\" : {"))
 }

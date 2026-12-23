@@ -165,10 +165,11 @@ extension AIChatView {
                 .padding(.trailing, 4)
                 .frame(maxWidth: maxContentWidth ?? .infinity, alignment: .trailing)
                 .padding(.horizontal, 12)
-                .padding(.bottom, inputBarHeight + (hasFloatingPreview ? 80 : 12))
+                .padding(.bottom, inputBarHeight + floatingComposerLift)
                 .animation(.easeInOut(duration: 0.2), value: vm.isNearBottom)
                 .animation(.easeInOut(duration: 0.2), value: vm.isAtFirstTurn)
                 .animation(.easeInOut(duration: 0.2), value: hasFloatingPreview)
+                .animation(.easeInOut(duration: 0.2), value: floatingBarHeight)
                 // The capsule must not cover these floating scroll-jump buttons.
                 .capsuleProtectedFrame("scrollButtons")
             }
@@ -188,8 +189,9 @@ extension AIChatView {
             .frame(maxWidth: maxContentWidth ?? .infinity, alignment: .trailing)
             .padding(.horizontal, 12)
             // [FIX-261025-06] Follows the composer down in the vertical bar.
-            .padding(.bottom, max(0, inputBarHeight - verticalBarComposerOffset) + (hasFloatingPreview ? 80 : 12) + 92)
+            .padding(.bottom, max(0, inputBarHeight - verticalBarComposerOffset) + floatingComposerLift + 92)
             .animation(.easeInOut(duration: 0.2), value: hasFloatingPreview)
+            .animation(.easeInOut(duration: 0.2), value: floatingBarHeight)
             .capsuleProtectedFrame("downloadButton")
         }
     }
@@ -222,28 +224,60 @@ extension AIChatView {
             }, onTakeoverDone: { [vm] in
                 vm.resumeFromBrowserTakeover()
             })
-                .frame(maxWidth: maxContentWidth)
-                .padding(.horizontal, 12)
-                // [T-ios-geometry-observer-crash] onGeometryChange replaces the
-                // GeometryReader+onAppear+onChange scaffold: writing state from
-                // onChange(of: geo.*) inside the geometry-observer path re-drives
-                // layout and trips a precondition on the iOS 18 async renderer
-                // (ViewGraphGeometryObservers.needsUpdate SIGTRAP). The action
-                // also fires with the initial value, covering the old onAppear.
-                .onGeometryChange(for: CGFloat.self) { proxy in
-                    proxy.size.height
-                } action: { newH in
-                    floatingBarHeight = newH
-                }
                 // [FEAT-261025-03] Where the thumbnail rests, when trailing.
                 .onPreferenceChange(ToolPreviewDockKey.self) { dock in
                     toolPreviewDock = dock
                 }
-                .onDisappear {
-                    floatingBarHeight = 0
-                    toolPreviewDock = nil
-                }
         }
+    }
+
+    /// [T-token-info-strip] Tool status bar + token info strip, stacked above
+    /// the composer and measured as ONE floating block: `floatingBarHeight`
+    /// includes the strip, so the message list's bottom inset and the
+    /// composer's max height follow it with no extra bookkeeping, and the
+    /// strip sits between the tool bar and the input field.
+    @ViewBuilder
+    var composerFloatingStack: some View {
+        let hasTools = hasAnyToolBlocks
+        // [T-token-info-strip] Hidden in a new / emptied chat even if a stale
+        // summary survived a message deletion.
+        let summary = vm.messages.isEmpty ? nil : vm.tokenInfoSummary
+        VStack(spacing: 0) {
+            if hasTools {
+                floatingToolPreview
+            }
+            if let summary {
+                TokenInfoStrip(summary: summary, style: tokenInfoStripStyle)
+                    .padding(.top, hasTools ? 6 : 0)
+                    // [T-token-info-strip] Minis' composer transition: 0.2s
+                    // ease-in-out fade + rise, the same timing the tool bar
+                    // uses when it leaves/returns.
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
+        }
+        .frame(maxWidth: maxContentWidth)
+        .padding(.horizontal, 12)
+        // [T-ios-geometry-observer-crash] onGeometryChange replaces the
+        // GeometryReader+onAppear+onChange scaffold (see the old note on
+        // floatingToolPreview). Reports 0 when nothing is shown.
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.height
+        } action: { newH in
+            if abs(floatingBarHeight - newH) > 0.5 { floatingBarHeight = newH }
+        }
+        .onDisappear {
+            floatingBarHeight = 0
+            toolPreviewDock = nil
+        }
+        .animation(.easeInOut(duration: 0.2), value: summary != nil)
+        .animation(.easeInOut(duration: 0.2), value: hasTools)
+    }
+
+    /// Bottom lift for the floating scroll / download buttons: clears the tool
+    /// bar and the token info strip when either is shown.
+    var floatingComposerLift: CGFloat {
+        let base: CGFloat = hasFloatingPreview ? 80 : 12
+        return floatingBarHeight > 0 ? max(base, floatingBarHeight + 12) : base
     }
 
     /// Whether the floating tool preview is visible.
@@ -343,3 +377,88 @@ enum SessionLoadingDots {
     }
 }
 // END SessionLoadingDots
+
+// BEGIN TokenInfoStrip
+/// [T-token-info-strip] Live token figures shown between the floating tool bar
+/// and the composer. Appears only once the conversation has messages and has
+/// used tokens (`vm.tokenInfoSummary != nil`), so a new chat stays clean.
+/// Two looks, picked in Settings > Appearance:
+/// - `.toolbar`: the same rounded surface as `ToolStatusBar` (glass on iOS 26,
+///   system background + hairline + shadow below), full width like the bar.
+/// - `.capsule`: a compact capsule pill using the old footer capsule fill.
+struct TokenInfoStrip: View {
+    let summary: TokenInfoSummary
+    var style: TokenInfoStripStyle = .toolbar
+
+    var body: some View {
+        Group {
+            switch style {
+            case .toolbar:
+                content
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .frame(maxWidth: .infinity, minHeight: 32)
+                    .modifier(ToolStatusBarSurface())
+            case .capsule:
+                content
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(Capsule(style: .continuous).fill(ChatColors.userBubble.opacity(0.6)))
+                    .frame(maxWidth: .infinity)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("tokenInfoStrip")
+    }
+
+    private var content: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "chart.bar.fill")
+                .font(.system(size: 9))
+                .foregroundStyle(ChatColors.tertiaryText)
+            Text(summary.stripText)
+                .font(.system(size: 10, design: .monospaced))
+                .foregroundStyle(ChatColors.tertiaryText)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .allowsTightening(true)
+        }
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+    }
+}
+
+extension TokenInfoSummary {
+    /// "上下文 42k/200k · 输入 12k · 输出 3.4k · 缓存读 8k · 速度 45.0 token/秒"
+    /// (localized; zero-valued parts are left out).
+    var stripText: String {
+        var parts: [String] = []
+        if contextUsed > 0 {
+            if contextWindow > 0 {
+                parts.append(String(format: AppLocalized("Context %@/%@"),
+                                    TokenCountFormatter.short(contextUsed),
+                                    TokenCountFormatter.short(contextWindow)))
+            } else {
+                parts.append(String(format: AppLocalized("Context %@"),
+                                    TokenCountFormatter.short(contextUsed)))
+            }
+        }
+        if input > 0 {
+            parts.append(String(format: AppLocalized("Input %@"), TokenCountFormatter.short(input)))
+        }
+        if output > 0 {
+            parts.append(String(format: AppLocalized("Output %@"), TokenCountFormatter.short(output)))
+        }
+        if cacheRead > 0 {
+            parts.append(String(format: AppLocalized("Cache Read %@"), TokenCountFormatter.short(cacheRead)))
+        }
+        if cacheWrite > 0 {
+            parts.append(String(format: AppLocalized("Cache Write %@"), TokenCountFormatter.short(cacheWrite)))
+        }
+        if tokensPerSecond > 0 {
+            parts.append(String(format: AppLocalized("Speed %@ tok/s"),
+                                String(format: "%.1f", tokensPerSecond)))
+        }
+        return parts.joined(separator: " · ")
+    }
+}
+// END TokenInfoStrip

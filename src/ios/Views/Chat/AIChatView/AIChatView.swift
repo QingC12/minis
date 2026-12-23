@@ -527,6 +527,9 @@ struct AIChatView: View {
     /// height. Stored as a fraction rather than points so the preference
     /// survives rotation, Split View resizes and a move to another iPad.
     @AppStorage("chat.composer.heightFraction") var composerHeightFraction: Double = 0
+    /// [T-token-info-strip] Look of the token info strip above the composer
+    /// (Settings > Appearance): same surface as the tool bar, or capsule.
+    @AppStorage(TokenInfoStripSettings.key) var tokenInfoStripStyle: TokenInfoStripStyle = TokenInfoStripSettings.defaultValue
     /// Live drag, in POINTS: where the text view's height started and how far
     /// the finger has moved up. Kept separate from the persisted fraction so an
     /// in-progress drag never writes to defaults; as @GestureState it resets
@@ -773,7 +776,7 @@ struct AIChatView: View {
                                 }
                         }
                         VStack(spacing: 0) {
-                            floatingToolPreview
+                            composerFloatingStack
                                 // [T-in-chat-search] Leaves with the composer while searching.
                                 .modifier(ChatSearchComposerHider(hidden: isChatSearchActive))
                                 // [FIX-261027-04] Leaves the page while the voice

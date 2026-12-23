@@ -51,10 +51,10 @@ final class AOJITSettingsModel: ObservableObject {
     /// its whole dependency closure), staged into the container and installed
     /// offline by install.sh (`apk add --no-network`). Works without network
     /// and never fails because the repository moved on.
-    /// When the bundle has no entry for the package, or the bundled install
-    /// fails (a package in the container that conflicts with it), falls back
-    /// to `apk add <spec>` from the repository, then to the current build
-    /// (`apk add <pkg>`), which family matching still accelerates.
+    /// [T-aojit-bundled-fullspeed] Only the bundled packages are installed:
+    /// the repository now publishes newer builds than the recorded images, so
+    /// an online fallback would install a build that is not the supported one.
+    /// A missing bundle entry or a failed install is reported on the row.
     /// Only called from the confirmation dialog (AOJITSettingsSection).
     func fix(_ image: AOJITImage) {
         guard let spec = image.apkSpec, let pkg = image.apkName, fixing == nil else { return }
@@ -74,11 +74,8 @@ final class AOJITSettingsModel: ObservableObject {
             let stage = "/var/cache/minis-aojit/packages"
             var code: Int32 = -1
             var output = ""
-            var used = spec
-            var bundled = false
             if let dir = Bundle.main.url(forResource: "AOJITPackages", withExtension: nil),
                let files = AOJITBundledPackages.files(for: pkg, in: dir) {
-                bundled = true
                 do {
                     try RootfsManager.shared.stageFiles(named: files + ["install.sh"], from: dir, toLinuxDir: stage)
                     let args = files.map { "\(stage)/\($0)" }.joined(separator: " ")
@@ -90,24 +87,8 @@ final class AOJITSettingsModel: ObservableObject {
                 } catch {
                     output = error.localizedDescription
                 }
-            }
-            if code != 0 {
-                // No bundle entry, or the bundled install failed (a package in
-                // the container that conflicts with it): try the repository.
-                bundled = false
-                used = spec
-                let pinned = ISHShellExecutor.executeCommandSync("apk add \(spec) 2>&1", timeout: 600, lineCallback: nil)
-                code = pinned.exitCode
-                output = pinned.output
-                // apk says "(no such package)" / "unsatisfiable constraints" when
-                // the pinned build is gone from the repository; network failures
-                // and the like are reported as they are.
-                if code != 0, output.contains("(no such package)") || output.contains("unsatisfiable constraints") {
-                    used = pkg
-                    let current = ISHShellExecutor.executeCommandSync("apk add \(pkg) 2>&1", timeout: 600, lineCallback: nil)
-                    code = current.exitCode
-                    output = current.output
-                }
+            } else {
+                output = "ERROR: \(pkg) is not bundled with this build of Minis."
             }
             await MainActor.run {
                 self.fixing = nil
@@ -116,13 +97,10 @@ final class AOJITSettingsModel: ObservableObject {
                     let lines = output.split(separator: "\n").map(String.init)
                     let start = lines.lastIndex(where: { $0.hasPrefix("ERROR") }) ?? max(0, lines.count - 4)
                     let tail = lines[start...].prefix(6).joined(separator: "\n")
-                    self.fixError = AppLocalized("apk add \(used) failed: \(tail)")
+                    self.fixError = AppLocalized("apk add \(spec) failed: \(tail)")
                     self.fixErrorFor = image.id
-                } else if bundled {
+                } else {
                     self.fixNotice = AppLocalized("Installed \(target) from the packages bundled with Minis.")
-                    self.fixNoticeFor = image.id
-                } else if used != spec {
-                    self.fixNotice = AppLocalized("Installed \(used) from the repository: the pinned \(spec) is no longer published.")
                     self.fixNoticeFor = image.id
                 }
                 self.refresh()
@@ -273,6 +251,8 @@ struct AOJITSettingsSection: View {
             switch state {
             case .matched:
                 Text("Full speed: this is the recorded build.").font(.caption2).foregroundStyle(.secondary)
+            case .bundled:
+                Text("Full speed: the bundled build is installed.").font(.caption2).foregroundStyle(.secondary)
             case .family(let file):
                 Text("Another version is installed (\(file)): code unchanged since \(image.build.package) runs from the image, the rest is emulated.")
                     .font(.caption2).foregroundStyle(.secondary)
@@ -356,7 +336,9 @@ struct AOJITSettingsSection: View {
         } else {
             switch model.states[image.id] ?? .checking {
             case .checking: ProgressView().controlSize(.mini)
-            case .matched: badge("Ready", color: .green)
+            // [T-aojit-bundled-fullspeed] Both the recorded build and the
+            // bundled build Minis installs show the green full-speed badge.
+            case .matched, .bundled: badge("Full speed", color: .green)
             case .family: badge("Partial", color: .blue)
             case .notInstalled: badge("Not installed", color: .secondary)
             case .mismatch: badge("No image", color: .orange)

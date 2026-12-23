@@ -48,12 +48,12 @@ struct AOJITImage: Identifiable, Equatable {
     /// own family pattern, written by gen.py: libz.so.1.3.1 -> "libz.so.1*").
     let family: String
     /// `apk add` spec for modules the user installs themselves. [T-aojit-bundle]
-    /// Pinned to the build currently published in the Alpine 3.21 repository
-    /// (checked against main/community APKINDEX for aarch64), and bundled
-    /// with the app in AOJITPackages/ together with its dependency closure,
-    /// so Fix installs offline and never 404s when the repository moves on.
-    /// If the app bundle has no entry for the package, Fix falls back to
-    /// `apk add <spec>` from the repository (then to the current build).
+    /// Pinned to the build bundled with the app in AOJITPackages/ (the package
+    /// and its whole dependency closure), so Fix installs offline and never
+    /// 404s when the repository moves on. [T-aojit-bundled-fullspeed] This
+    /// bundled build is the supported build: once that package version is
+    /// installed the row shows full speed and Fix is no longer offered; there
+    /// is no online fallback to newer repository builds.
     /// nil for core packages bundled with the rootfs (musl, busybox, zlib,
     /// OpenSSL): their bundled builds are no longer in the repository, and
     /// other versions are served by family matching.
@@ -384,6 +384,12 @@ enum AOJITModuleState: Equatable {
     case checking
     /// The recorded build: runs fully from the image.
     case matched(AOJITBuild)
+    /// [T-aojit-bundled-fullspeed] The build bundled with the app (the
+    /// package Fix installs offline, e.g. python3 3.12.16-r0) is installed.
+    /// The repository publishes newer builds than the recorded image, so the
+    /// bundled build is the newest build Minis supports: shown as full speed,
+    /// with no install button.
+    case bundled(AOJITBuild)
     /// [T-aojit-family] Another version of the module (its file name is in
     /// the image's family): unchanged code runs from the image, the rest is
     /// emulated. `file` is the real file found, e.g. libz.so.1.3.2.
@@ -393,11 +399,49 @@ enum AOJITModuleState: Equatable {
     case mismatch(found: String?)
 }
 
+/// [T-aojit-bundled-fullspeed] Installed apk packages, read from the guest's
+/// /lib/apk/db/installed on the host side. Fix installs the builds bundled in
+/// AOJITPackages/ (the same versions pinned in `apkSpec`); once that package
+/// version is installed the module counts as the supported build, so the row
+/// shows full speed and the install button disappears. Without this the
+/// bundled build (e.g. python3 3.12.16-r0) would stay "another version"
+/// forever, because its build-id differs from the recorded image (3.12.15-r0).
+enum AOJITInstalledPackages {
+    /// package name -> version (the P: / V: records of the apk database).
+    static func versions(in root: URL) -> [String: String] {
+        let url = root.appendingPathComponent("lib/apk/db/installed")
+        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return [:] }
+        var result: [String: String] = [:]
+        var name: String?
+        for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            if line.hasPrefix("P:") {
+                name = String(line.dropFirst(2))
+            } else if line.hasPrefix("V:"), let p = name {
+                result[p] = String(line.dropFirst(2))
+            } else if line.isEmpty {
+                name = nil
+            }
+        }
+        return result
+    }
+
+    /// Whether the package's bundled build (`apkSpec`, e.g.
+    /// python3=3.12.16-r0) is the installed one.
+    static func isBundled(_ image: AOJITImage, root: URL) -> Bool {
+        guard let name = image.apkName, let spec = image.apkSpec,
+              let version = spec.split(separator: "=").last.map(String.init) else { return false }
+        return versions(in: root)[name] == version
+    }
+}
+
 /// Reads ELF build-ids straight from the rootfs data directory (host side,
 /// no guest process), so the check works with the kernel idle.
 enum AOJITModuleProbe {
     static func state(for image: AOJITImage) -> AOJITModuleState {
         let root = RootfsManager.shared.dataPath
+        // [T-aojit-bundled-fullspeed] The build Fix installs counts as the
+        // supported build.
+        let bundled = AOJITInstalledPackages.isBundled(image, root: root)
         var path = image.module
         // [T-aojit-pillow] fakefs keeps a symlink as a small file holding its
         // target, so a soname link (libz.so.1 -> libz.so.1.3.1) is followed
@@ -410,7 +454,7 @@ enum AOJITModuleProbe {
             try? handle.close()
             guard !head.isEmpty else { return .notInstalled }
             if let next = linkTarget(head, from: path) { path = next; continue }
-            return match(buildId(inELF: head), file: (path as NSString).lastPathComponent, in: image)
+            return match(buildId(inELF: head), file: (path as NSString).lastPathComponent, in: image, bundled: bundled)
         }
         return .mismatch(found: nil)
     }
@@ -427,9 +471,11 @@ enum AOJITModuleProbe {
     }
 
     /// The runtime's rule (deps/ish jit.c): the recorded build-id first, else
-    /// the family pattern over the module's file name.
-    static func match(_ found: String?, file: String, in image: AOJITImage) -> AOJITModuleState {
+    /// the family pattern over the module's file name. [T-aojit-bundled-fullspeed]
+    /// The build bundled with the app is treated as the supported build too.
+    static func match(_ found: String?, file: String, in image: AOJITImage, bundled: Bool = false) -> AOJITModuleState {
         if let found, found == image.build.buildId { return .matched(image.build) }
+        if bundled { return .bundled(image.build) }
         if image.servesFamily(file) { return .family(file: file) }
         return .mismatch(found: found)
     }

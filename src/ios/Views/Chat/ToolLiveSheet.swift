@@ -3444,7 +3444,7 @@ private struct ToolPreviewThumbnail: View {
 /// view it modifies, so an overlay would be painted under the glass and vanish.
 /// That was the FAB regression; keeping the content as the modifier's `content`
 /// is what avoids it here.
-private struct ToolStatusBarSurface: ViewModifier {
+struct ToolStatusBarSurface: ViewModifier {
     private var shape: RoundedRectangle {
         RoundedRectangle(cornerRadius: 10, style: .continuous)
     }

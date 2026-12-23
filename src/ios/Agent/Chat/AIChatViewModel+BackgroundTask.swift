@@ -948,6 +948,17 @@ extension AIChatViewModel {
         errorMessage = nil
         cachedLatestMarker = nil
         toolLoopDetector.reset()
+        // [T-token-info-strip] A cleared chat is a new conversation again:
+        // zero the session totals so the strip hides and the next turn starts
+        // from fresh figures.
+        sessionInputTokens = 0
+        sessionOutputTokens = 0
+        sessionCacheReadTokens = 0
+        sessionCacheWriteTokens = 0
+        sessionStreamDuration = 0
+        sessionStreamOutputTokens = 0
+        tokenInfoSummary = nil
+        publishContextUsage()
 
         if let sessionId {
             // [FEAT-261108-03] A cleared chat loses its floating windows.

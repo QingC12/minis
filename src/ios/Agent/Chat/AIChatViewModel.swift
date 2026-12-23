@@ -766,6 +766,10 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
     // has reported usage yet (some providers never do — the feature then
     // stays hidden instead of showing 0%).
     @Published var contextUsage: ContextUsage?
+    /// [T-token-info-strip] Live session token totals for the strip above the
+    /// composer. nil in a new chat (no messages / no tokens used yet), so the
+    /// strip stays hidden until a conversation has actually spent tokens.
+    @Published var tokenInfoSummary: TokenInfoSummary?
     /// One request per finished user-visible turn; the composer's Coordinator
     /// acts on each generation exactly once (debounced there).
     @Published var contextUsageHint: ContextUsageHint?

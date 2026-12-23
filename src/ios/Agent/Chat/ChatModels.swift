@@ -419,21 +419,35 @@ struct ContextTierCrossingTracker: Equatable {
 }
 
 /// Short token counts ("850", "1.2k", "124k") — the one formatter shared by
-/// the message-footer usage capsule and the composer usage line, so the two
-/// can never disagree on rounding.
-/// [T-reply-usage-footer] Settings key + default for the always-visible
-/// Chinese usage + speed line under each finished reply. ON by default; when
-/// OFF the footer keeps the old behavior (tap the bottom of a reply to reveal
-/// the usage capsule + completion clock).
-enum ReplyUsageDisplay {
-    static let key = "chat.showReplyUsage"
-    static let defaultValue = true
+/// the token info strip and the composer usage line, so the two can never
+/// disagree on rounding.
+/// [T-token-info-strip] How the token info strip above the composer is drawn.
+/// Both styles are offered in Settings > Appearance; the strip shows live
+/// session totals and is hidden in a new chat until tokens have been used.
+enum TokenInfoStripStyle: String, CaseIterable, Identifiable, Hashable {
+    /// Same rounded surface as the floating tool status bar.
+    case toolbar
+    /// Compact capsule pill (the old footer capsule look).
+    case capsule
 
-    /// Non-reactive read for UIKit/coordinator code paths (SwiftUI views use
-    /// `@AppStorage(ReplyUsageDisplay.key)` so a toggle updates them live).
-    static var isEnabled: Bool {
-        (UserDefaults.standard.object(forKey: key) as? Bool) ?? defaultValue
-    }
+    var id: String { rawValue }
+}
+
+enum TokenInfoStripSettings {
+    static let key = "chat.tokenInfoStripStyle"
+    static let defaultValue: TokenInfoStripStyle = .toolbar
+}
+
+/// [T-token-info-strip] Live figures for the strip between the floating tool
+/// bar and the composer. Published by `AIChatViewModel.publishTokenInfoSummary`.
+struct TokenInfoSummary: Equatable {
+    var input: Int = 0
+    var output: Int = 0
+    var cacheRead: Int = 0
+    var cacheWrite: Int = 0
+    var contextUsed: Int = 0
+    var contextWindow: Int = 0
+    var tokensPerSecond: Double = 0
 }
 
 enum TokenCountFormatter {
@@ -521,22 +535,6 @@ struct TokenUsage {
         let out = replyTotals.output
         guard out > 0 else { return nil }
         return Double(out) / (Double(turnDurationMs) / 1000.0)
-    }
-
-    /// [T-reply-usage-footer] The Chinese one-line summary shown under a
-    /// finished reply: 输入 / 输出 / 缓存读 / 缓存写 / 上下文 / 速度.
-    var replyUsageSummaryText: String {
-        let t = replyTotals
-        var parts: [String] = []
-        parts.append("输入 \(TokenCountFormatter.short(t.input))")
-        parts.append("输出 \(TokenCountFormatter.short(t.output))")
-        if t.cacheRead > 0 { parts.append("缓存读 \(TokenCountFormatter.short(t.cacheRead))") }
-        if t.cacheWrite > 0 { parts.append("缓存写 \(TokenCountFormatter.short(t.cacheWrite))") }
-        if latestContextTokens > 0 { parts.append("上下文 \(TokenCountFormatter.short(latestContextTokens))") }
-        if let speed = replyTokensPerSecond {
-            parts.append(String(format: "速度 %.1f token/秒", speed))
-        }
-        return parts.joined(separator: " · ")
     }
 
     mutating func add(_ u: LLMUsage) {

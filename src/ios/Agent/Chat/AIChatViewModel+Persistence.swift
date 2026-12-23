@@ -292,6 +292,10 @@ extension AIChatViewModel {
         sessionOutputTokens = 0
         sessionCacheReadTokens = 0
         sessionCacheWriteTokens = 0
+        // [T-token-info-strip] Drop the previous session's strip figures
+        // before the empty-session early return; a non-empty load republishes
+        // them from rawMessages below.
+        tokenInfoSummary = nil
         guard !rawMessages.isEmpty else {
             logger.info("[SessionLoad] \(sessionId) — empty session, DB query took \(String(format: "%.1f", dbElapsed))ms")
             // Still mount minis even for empty sessions so /var/minis works in terminal

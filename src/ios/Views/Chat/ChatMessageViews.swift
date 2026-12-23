@@ -241,13 +241,6 @@ struct ChatMessageRow: View {
     var browserPool: BrowserTabPool?
     var toolSnapshots: [ToolSnapshotItem] = []
     @State private var showUsage = false
-    /// [T-reply-usage-footer] ON by default: always-visible Chinese usage +
-    /// speed line under a finished reply. OFF: the old tap-to-reveal capsule.
-    @AppStorage(ReplyUsageDisplay.key) private var showReplyUsage = ReplyUsageDisplay.defaultValue
-    /// [T-reply-usage-footer] Auto line renders once the reply finished.
-    private var autoShowsReplyUsage: Bool {
-        showReplyUsage && message.usage != nil && message.completedAt != nil
-    }
     @State private var showCompactSummary = false
     /// [T-ios-delete-from-message] Confirmation gate for the suffix delete.
     @State private var showDeleteFromConfirm = false
@@ -629,42 +622,6 @@ struct ChatMessageRow: View {
                 resumeBanner
             }
 
-            // Token usage — two-phase reveal: space expands first, then content fades in
-            // [T-retry-log-sheet] The "↻ N" interrupt badge is gone (in step
-            // with BridgedAssistantFooterV3): retries show as a marker in the
-            // typing row, only while one is under way.
-            if showUsage || autoShowsReplyUsage {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    if let usage = message.usage {
-                        if autoShowsReplyUsage {
-                            // [T-reply-usage-footer] Always-visible Chinese
-                            // usage + speed summary.
-                            Text(usage.replyUsageSummaryText)
-                                .font(.system(size: 10, design: .monospaced))
-                                .foregroundStyle(ChatColors.tertiaryText)
-                                .fixedSize(horizontal: false, vertical: true)
-                        } else {
-                            usageCapsule(usage)
-                                .opacity(usageContentVisible ? 1 : 0)
-                        }
-                    }
-                    Spacer(minLength: 4)
-                    // [T-usage-capsule-time] Right-aligned, outside the
-                    // capsule. Kept byte-for-byte in step with the SAME row in
-                    // BridgedAssistantFooterV3 (CollectionViewMessageListV3),
-                    // which is the copy an ASSISTANT reply actually renders —
-                    // this one only ever draws user / compactDivider /
-                    // systemInfo rows. Editing one without the other is how
-                    // the clock shipped twice without ever being on screen.
-                    if let completedAt = message.completedAt {
-                        Text(CompletedAtFormat.string(from: completedAt))
-                            .font(.system(size: 10, design: .monospaced))
-                            .foregroundStyle(ChatColors.tertiaryText)
-                            .fixedSize()
-                            .opacity(autoShowsReplyUsage ? 1 : (usageContentVisible ? 1 : 0))
-                    }
-                }
-            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16)
@@ -763,38 +720,8 @@ struct ChatMessageRow: View {
     }
 
     // [FIX-261108-08] The time is CompletedAtFormat (BridgedAssistantFooterV3.swift): month, day and 24-hour time.
-
-    @ViewBuilder
-    private func usageCapsule(_ usage: TokenUsage) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: "speedometer")
-                .font(.system(size: 9))
-            Text(usageSummary(usage))
-                .font(.system(size: 10, design: .monospaced))
-        }
-        .foregroundStyle(ChatColors.tertiaryText)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 3)
-        .background(ChatColors.userBubble.opacity(0.6))
-        .clipShape(Capsule())
-        .transition(.opacity.combined(with: .scale(scale: 0.8)))
-    }
-
-    private func usageSummary(_ u: TokenUsage) -> String {
-        var parts: [String] = []
-        if u.latestContextTokens > 0 {
-            parts.append("ctx:\(formatTokenCount(u.latestContextTokens))")
-        }
-        parts.append("in:\(formatTokenCount(u.inputTokens))")
-        parts.append("out:\(formatTokenCount(u.outputTokens))")
-        if u.cacheReadTokens > 0 {
-            parts.append("cache:\(formatTokenCount(u.cacheReadTokens))")
-        }
-        if u.cacheCreationTokens > 0 {
-            parts.append("+cache:\(formatTokenCount(u.cacheCreationTokens))")
-        }
-        return parts.joined(separator: " ")
-    }
+    // [T-token-info-strip] The old per-reply usage capsule/summary is gone;
+    // live token figures are shown in the composer strip instead.
 
     /// [T-ios-context-usage-hint] Shared with the composer usage line; see
     /// TokenCountFormatter.

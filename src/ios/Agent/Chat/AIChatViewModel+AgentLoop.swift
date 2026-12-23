@@ -1794,6 +1794,9 @@ extension AIChatViewModel {
                 sessionStreamDuration += iterationStreamDuration
                 sessionStreamOutputTokens += iterUsage.outputTokens
             }
+            // [T-token-info-strip] The strip follows each API call's usage as
+            // it lands, not only at turn end.
+            publishTokenInfoSummary()
             // [T-reply-usage-footer] Whole-reply totals for this turn.
             turnTotalInput += iterUsage.inputTokens
             turnTotalOutput += iterUsage.outputTokens

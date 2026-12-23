@@ -26,9 +26,6 @@ struct BridgedAssistantFooterV3: View {
     var retryLogKey: String
     @ObservedObject private var retryLog = RetryLogStore.shared
     @State private var showRetryLog = false
-    /// [T-reply-usage-footer] ON by default: a finished reply always shows its
-    /// Chinese usage + speed line below it. OFF: the old tap-to-reveal capsule.
-    @AppStorage(ReplyUsageDisplay.key) private var showReplyUsage = ReplyUsageDisplay.defaultValue
     /// [T-in-chat-search] Highlights for the error line; "Search in Chat".
     @Environment(\.chatSearchHighlights) private var searchHighlights
 
@@ -40,26 +37,17 @@ struct BridgedAssistantFooterV3: View {
         bridge.isActiveMessage && message.shouldShowTypingIndicator
     }
 
-    /// [T-reply-usage-footer] Always-on Chinese usage + speed line: setting on,
-    /// reply finished (both usage and completion clock present).
-    private var autoShowsReplyUsage: Bool {
-        showReplyUsage && message.usage != nil && message.completedAt != nil
-    }
-
-    /// Whether the usage/time row renders at all (auto line or tap-revealed).
-    private var showsUsageRow: Bool {
-        bridge.showUsage || autoShowsReplyUsage
-    }
-
     /// True when any of the footer's conditional sections will actually
     /// render. When false the footer should collapse to zero height so it
     /// doesn't insert a phantom 4pt gap between the last assistant block
     /// and the next user message.
+    /// [T-token-info-strip] The old per-reply usage row (usage + completion
+    /// clock) is gone: live token figures now live in the composer strip.
     private var hasFooterContent: Bool {
         let showTyping = showsTypingIndicator
         let showError = message.error != nil
         let showResume = bridge.canResume && message.error == nil
-        return showTyping || showError || showResume || showsUsageRow
+        return showTyping || showError || showResume
     }
 
     var body: some View {
@@ -78,10 +66,8 @@ struct BridgedAssistantFooterV3: View {
                     TypingIndicator()
                 }
                 // [FEAT-261025-03] Measurable as a line, for the tool preview
-                // tuck. [T-usage-occlusion] The bottom-most marker in the row
-                // decides; when the usage row below is shown, that row's
-                // marker is lower and wins, so the footer is not tucked down
-                // under the floating tool bar by this shorter line.
+                // tuck. It is the footer's bottom-most line now that the old
+                // usage row is gone ([T-token-info-strip]).
                 .background(TailLineMarker())
             }
 
@@ -93,47 +79,6 @@ struct BridgedAssistantFooterV3: View {
             // Resume banner
             if bridge.canResume && message.error == nil {
                 resumeBanner
-            }
-
-            // Token usage
-            if showsUsageRow {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    if let usage = message.usage {
-                        if autoShowsReplyUsage {
-                            // [T-reply-usage-footer] Always-visible Chinese
-                            // summary: 输入 / 输出 / 缓存读 / 缓存写 / 上下文 / 速度.
-                            replyUsageLine(usage)
-                        } else {
-                            usageCapsule(usage)
-                                .opacity(bridge.usageContentVisible ? 1 : 0)
-                        }
-                    }
-                    Spacer(minLength: 4)
-                    // [T-usage-capsule-time] The completion clock sits at the
-                    // far RIGHT of the row, on its own — not inside the usage
-                    // capsule. It answers a different question ("when did this
-                    // land") from the capsule's ("what did it cost"), and the
-                    // capsule is a variable-width run of numbers, so a time
-                    // tacked onto its end drifted horizontally from reply to
-                    // reply. Anchored past the Spacer it lines up down the
-                    // whole conversation and stays readable as a column.
-                    //
-                    // [T-reply-usage-footer] Auto line is always visible; the
-                    // tap-revealed capsule still fades with usageContentVisible.
-                    if let completedAt = message.completedAt {
-                        Text(CompletedAtFormat.string(from: completedAt))
-                            .font(.system(size: 10, design: .monospaced))
-                            .foregroundStyle(ChatColors.tertiaryText)
-                            .fixedSize()
-                            .opacity(autoShowsReplyUsage ? 1 : (bridge.usageContentVisible ? 1 : 0))
-                    }
-                }
-                // [T-usage-occlusion] The usage row is the footer's bottom-most
-                // line: it spans the full width (the time sits at the trailing
-                // edge), so the tool-preview tuck measures THIS line and sees
-                // no room beside the thumbnail — the line stays above the
-                // floating tool bar instead of sliding under it, clipped.
-                .background(TailLineMarker())
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -288,41 +233,6 @@ struct BridgedAssistantFooterV3: View {
     }
 
 
-    /// [T-reply-usage-footer] Always-visible Chinese usage + speed line under
-    /// a finished reply. Wraps instead of truncating on narrow screens.
-    @ViewBuilder
-    private func replyUsageLine(_ usage: TokenUsage) -> some View {
-        Text(usage.replyUsageSummaryText)
-            .font(.system(size: 10, design: .monospaced))
-            .foregroundStyle(ChatColors.tertiaryText)
-            .fixedSize(horizontal: false, vertical: true)
-            .transition(.opacity)
-    }
-
-    @ViewBuilder
-    private func usageCapsule(_ usage: TokenUsage) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: "speedometer").font(.system(size: 9))
-            Text(usageSummary(usage)).font(.system(size: 10, design: .monospaced))
-        }
-        .foregroundStyle(ChatColors.tertiaryText)
-        .padding(.horizontal, 8).padding(.vertical, 3)
-        .background(ChatColors.userBubble.opacity(0.6)).clipShape(Capsule())
-        .transition(.opacity.combined(with: .scale(scale: 0.8)))
-    }
-
-    private func usageSummary(_ u: TokenUsage) -> String {
-        var parts: [String] = []
-        if u.latestContextTokens > 0 { parts.append("ctx:\(fmtTok(u.latestContextTokens))") }
-        parts.append("in:\(fmtTok(u.inputTokens))")
-        parts.append("out:\(fmtTok(u.outputTokens))")
-        if u.cacheReadTokens > 0 { parts.append("cache:\(fmtTok(u.cacheReadTokens))") }
-        if u.cacheCreationTokens > 0 { parts.append("+cache:\(fmtTok(u.cacheCreationTokens))") }
-        return parts.joined(separator: " ")
-    }
-    private func fmtTok(_ c: Int) -> String {
-        c >= 1000 ? (c >= 10000 ? "\(c/1000)k" : String(format: "%.1fk", Double(c)/1000)) : "\(c)"
-    }
 }
 
 // MARK: - Reply time [FIX-261108-08]
