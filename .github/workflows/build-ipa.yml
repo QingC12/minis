@@ -11,13 +11,14 @@ concurrency:
 
 jobs:
   build:
-    # [T-ci-runner] macos-26 (macOS 26 arm64 image) is capacity constrained and
-    # jobs queue out after 15 minutes ("job was not acquired by Runner of type
-    # hosted even after multiple attempts"). macos-15 is the same arm64 hosted
-    # pool with far more capacity; the newest Xcode installed there is selected
-    # below. The build is pinned to arm64 (Go tarball below), so do not move to
-    # the Intel images.
-    runs-on: macos-15
+    # [T-ci-runner] GitHub's hosted arm64 macOS pools (macos-26 and macos-15)
+    # were capacity-constrained: jobs sat queued for 15 minutes and were then
+    # cancelled with "The job was not acquired by Runner of type hosted".
+    # macos-15-intel is the x86_64 pool (same Xcode 26 SDKs, far more
+    # capacity); the Go tarball below is picked by `uname -m`, and the app is
+    # cross-compiled for generic/platform=iOS (arm64 device), so the host arch
+    # does not change the product. Do not drop the arch-aware Go step.
+    runs-on: macos-15-intel
     timeout-minutes: 360
     steps:
       - name: Checkout
