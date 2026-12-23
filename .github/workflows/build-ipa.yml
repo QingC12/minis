@@ -11,7 +11,13 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-26
+    # [T-ci-runner] macos-26 (macOS 26 arm64 image) is capacity constrained and
+    # jobs queue out after 15 minutes ("job was not acquired by Runner of type
+    # hosted even after multiple attempts"). macos-15 is the same arm64 hosted
+    # pool with far more capacity; the newest Xcode installed there is selected
+    # below. The build is pinned to arm64 (Go tarball below), so do not move to
+    # the Intel images.
+    runs-on: macos-15
     timeout-minutes: 360
     steps:
       - name: Checkout
@@ -71,7 +77,13 @@ jobs:
           set -euo pipefail
           # The runner's preinstalled Go is newer than deps/rclone-mobile/go.mod
           # (1.25.5) and go-json-experiment/json fails to compile against it.
-          curl -fsSL -o /tmp/go.tgz https://go.dev/dl/go1.25.5.darwin-arm64.tar.gz
+          ARCH="$(uname -m)"
+          case "$ARCH" in
+            arm64) GOARCH=arm64 ;;
+            x86_64) GOARCH=amd64 ;;
+            *) echo "unsupported arch $ARCH"; exit 1 ;;
+          esac
+          curl -fsSL -o /tmp/go.tgz "https://go.dev/dl/go1.25.5.darwin-${GOARCH}.tar.gz"
           sudo rm -rf /usr/local/go
           sudo tar -C /usr/local -xzf /tmp/go.tgz
           echo "/usr/local/go/bin" >> "$GITHUB_PATH"
