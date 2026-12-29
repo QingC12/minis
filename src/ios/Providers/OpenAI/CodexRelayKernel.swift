@@ -305,12 +305,46 @@ enum CodexRelayKernel {
     ) async throws -> CodexRelayResponse {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
+        request.cachePolicy = .reloadIgnoringLocalCacheData
         for (key, value) in headers {
             request.setValue(value, forHTTPHeaderField: key)
         }
         request.httpBody = Data(bodyString.utf8)
 
-        let session = NetworkSessionFactory.plain()
+        do {
+            return try await sendURLSessionOnce(
+                session: NetworkSessionFactory.plain(),
+                request: request,
+                invalidateAfterStream: false,
+                providerInstanceId: providerInstanceId,
+                sessionId: sessionId
+            )
+        } catch {
+            // NSURLErrorNetworkConnectionLost (-1005, CFNetwork [4:-4]) before
+            // response headers means a pooled keep-alive / proxy tunnel was
+            // already closed by the relay. Retry exactly once on a fresh
+            // ephemeral session (no pooled connection reuse), with the same
+            // Codex identity headers and sanitized body.
+            guard !Task.isCancelled,
+                  let urlError = error as? URLError,
+                  urlError.code == .networkConnectionLost else { throw error }
+            return try await sendURLSessionOnce(
+                session: URLSession(configuration: .ephemeral),
+                request: request,
+                invalidateAfterStream: true,
+                providerInstanceId: providerInstanceId,
+                sessionId: sessionId
+            )
+        }
+    }
+
+    private static func sendURLSessionOnce(
+        session: URLSession,
+        request: URLRequest,
+        invalidateAfterStream: Bool,
+        providerInstanceId: String?,
+        sessionId: String
+    ) async throws -> CodexRelayResponse {
         let (bytes, response) = try await session.bytes(for: request)
         let http = response as? HTTPURLResponse
         let status = http?.statusCode ?? 0
@@ -330,6 +364,9 @@ enum CodexRelayKernel {
         }
         let stream = AsyncThrowingStream<String, Error> { continuation in
             Task {
+                defer {
+                    if invalidateAfterStream { session.finishTasksAndInvalidate() }
+                }
                 do {
                     for try await line in bytes.lines {
                         guard !Task.isCancelled else { break }

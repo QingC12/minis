@@ -193,15 +193,16 @@ fn http_client(rt: &tokio::runtime::Runtime) -> Result<&'static reqwest::Client,
     }
     ensure_crypto_provider();
     let _guard = rt.enter();
-    // Match codex-rs/http-client/src/client_builder.rs HTTP/2 keep-alive and
-    // rustls transport defaults so the h2 connection behaviour aligns with the
-    // official CLI (prior-knowledge is only for h2c and is not used on HTTPS).
-    // System roots stay enabled; the official Let's Encrypt ISRG X1/YR roots
-    // are appended so iOS trust stores without YR still verify LE chains.
+    // Keep the rustls/h2 TLS stack aligned with codex-rs, but do not reuse
+    // pooled idle connections: some relays close idle keep-alive/h2 connections
+    // sooner than the client expects, and reusing a stale pooled connection
+    // surfaces as `error sending request` on Rust and NSURLError -1005 on
+    // URLSession. A fresh connection per POST avoids both. System roots stay
+    // enabled; the official Let's Encrypt ISRG X1/YR roots are appended so iOS
+    // trust stores without YR still verify LE chains.
     let mut builder = reqwest::Client::builder()
         .use_rustls_tls()
-        .http2_keep_alive_interval(Duration::from_secs(30))
-        .http2_keep_alive_timeout(Duration::from_secs(10))
+        .pool_max_idle_per_host(0)
         .connect_timeout(Duration::from_secs(30));
     match reqwest::Certificate::from_pem_bundle(
         trust_anchors::LETS_ENCRYPT_ANCHORS_PEM.as_bytes(),

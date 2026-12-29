@@ -347,8 +347,8 @@ jobs:
           # macOS 15 runner, invalidating every object (~37+ min full rebuild).
           key: xcode-${{ runner.os }}-${{ runner.arch }}-xcode26.3-macos-${{ env.MACOS_MAJOR }}-${{ github.run_id }}
           restore-keys: |
-            xcode-${{ runner.os }}-xcode26.3-macos-${{ env.MACOS_MAJOR }}-
             xcode-${{ runner.os }}-${{ runner.arch }}-xcode26.3-macos-${{ env.MACOS_MAJOR }}-
+            xcode-${{ runner.os }}-xcode26.3-macos-${{ env.MACOS_MAJOR }}-
 
       - name: Build app
         run: |
