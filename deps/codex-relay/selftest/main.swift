@@ -46,15 +46,20 @@ let body: [String: Any] = [
             "call_id": "call_1",
             "output": "done /var/minis/workspace/a.txt",
         ],
+        // Exercise NSNull / integer / double / bool through the default
+        // convertInputItem path (rewrite only emits its 15 fixed fields).
+        [
+            "type": "custom",
+            "nullable": NSNull(),
+            "count": 42,
+            "ratio": 0.25,
+            "flag": true,
+        ],
     ],
     "reasoning": ["effort": "high", "summary": "auto"],
     "stream_options": ["reasoning_summary_delivery": "sequential_cutoff"],
     "prompt_cache_options": ["ttl": "extended"],
     "text": ["verbosity": "medium"],
-    "nullable": NSNull(),
-    "count": 42,
-    "ratio": 0.25,
-    "flag": true,
 ]
 
 let json = CodexProtocolKernel.rewrite(
@@ -119,10 +124,6 @@ guard parsed["stream"] as? Bool == true else { fail("stream mismatch") }
 guard parsed["store"] as? Bool == false else { fail("store mismatch") }
 guard parsed["tool_choice"] as? String == "auto" else { fail("tool_choice mismatch") }
 guard parsed["prompt_cache_key"] as? String == sessionId else { fail("prompt_cache_key mismatch") }
-guard parsed["nullable"] is NSNull else { fail("NSNull lost") }
-guard parsed["count"] as? Int == 42 else { fail("integer lost") }
-guard parsed["ratio"] as? Double == 0.25 else { fail("double lost") }
-guard parsed["flag"] as? Bool == true else { fail("bool lost") }
 guard json.lowercased().contains("minis") == false else { fail("Minis marker leaked into wire body") }
 
 guard let input = parsed["input"] as? [[String: Any]],
@@ -131,6 +132,11 @@ guard let input = parsed["input"] as? [[String: Any]],
       let text = content.first?["text"] as? String else {
     fail("input text unavailable")
 }
+guard let custom = input.last, custom["type"] as? String == "custom" else { fail("custom item lost") }
+guard custom["nullable"] is NSNull else { fail("NSNull lost") }
+guard custom["count"] as? Int == 42 else { fail("integer lost") }
+guard custom["ratio"] as? Double == 0.25 else { fail("double lost") }
+guard custom["flag"] as? Bool == true else { fail("bool lost") }
 guard text.contains("quotes \" backslash \\ newline \n tab \t unicode 中文") else {
     fail("escaping corrupted content: \(text)")
 }
