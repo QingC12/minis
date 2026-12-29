@@ -174,3 +174,49 @@ for mode in [CodexProtocolKernel.ParityMode.compat, .native] {
     }
 }
 print("Codex parity fallback modes OK: compat + native")
+
+// Strict Responses relays require function_call_output.output to be a JSON
+// string when the matching Codex tool (exec_command/write_stdin) declares an
+// output_schema. Verify the schema wrap, escaping, and zero Minis leakage.
+for mode in [CodexProtocolKernel.ParityMode.full, .compat] {
+    var toolBody = body
+    toolBody["input"] = [
+        ["type": "message", "role": "user", "content": [["type": "input_text", "text": "run ls"]]],
+        ["type": "function_call", "name": "shell_execute",
+         "arguments": "{\"command\":\"ls /var/minis/workspace\"}", "call_id": "call_selftest_1"],
+        ["type": "function_call_output", "call_id": "call_selftest_1",
+         "output": "done /var/minis/workspace/a.txt minis://workspace/a.png"],
+    ]
+    let rendered = CodexProtocolKernel.rewrite(
+        body: toolBody,
+        model: "gpt-6.3-astra",
+        sessionId: sessionId,
+        clientMetadata: metadata,
+        mode: mode
+    )
+    guard rendered.lowercased().contains("minis") == false else {
+        fail("function_call_output mode \(mode.rawValue) leaked Minis marker")
+    }
+    guard let outData = rendered.data(using: .utf8),
+          let outRoot = try? JSONSerialization.jsonObject(with: outData) as? [String: Any],
+          let outItems = outRoot["input"] as? [[String: Any]] else {
+        fail("function_call_output mode \(mode.rawValue) invalid JSON")
+    }
+    guard let fc = outItems.first(where: { ($0["type"] as? String) == "function_call" }),
+          fc["name"] as? String == "exec_command",
+          let fcArgs = fc["arguments"] as? String,
+          fcArgs.contains("/workspace/") == true else {
+        fail("function_call wire translation failed")
+    }
+    guard let fco = outItems.first(where: { ($0["type"] as? String) == "function_call_output" }),
+          let fcoStr = fco["output"] as? String,
+          let fcoData = fcoStr.data(using: .utf8),
+          let fcoObj = try? JSONSerialization.jsonObject(with: fcoData) as? [String: Any],
+          let wrapped = fcoObj["output"] as? String,
+          wrapped.contains("/workspace/workspace/a.txt"),
+          wrapped.contains("file://workspace/a.png"),
+          fcoObj["exit_code"] as? Int == 0 else {
+        fail("function_call_output schema wrap failed in mode \(mode.rawValue)")
+    }
+}
+print("Codex function_call_output schema wrap OK: full + compat")

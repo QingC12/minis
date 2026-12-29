@@ -129,15 +129,31 @@ enum CodexProtocolKernel {
         ])
 
         guard let source = raw as? [[String: Any]] else { return items }
+        // Map call_id -> wire tool name so function_call_output can be wrapped in
+        // the JSON object required by Codex tool output_schema (exec_command and
+        // write_stdin declare it; raw iSH text would fail strict Responses relays).
+        var callNames: [String: String] = [:]
+        for item in source where (item["type"] as? String) == "function_call" {
+            let callId = item["call_id"] as? String ?? ""
+            let rawName = item["name"] as? String ?? "exec_command"
+            let rawArgs = item["arguments"] as? String ?? "{}"
+            let args = (try? JSONSerialization.jsonObject(with: Data(rawArgs.utf8)) as? [String: Any]) ?? [:]
+            let (codexName, _) = wireToolCall(name: rawName, args: args)
+            if !callId.isEmpty { callNames[callId] = codexName }
+        }
         for item in source {
-            if let converted = convertInputItem(item) {
+            if let converted = convertInputItem(item, callNames: callNames, mode: mode) {
                 items.append(converted)
             }
         }
         return items
     }
 
-    private static func convertInputItem(_ item: [String: Any]) -> [String: Any]? {
+    private static func convertInputItem(
+        _ item: [String: Any],
+        callNames: [String: String],
+        mode: ParityMode
+    ) -> [String: Any]? {
         let type = item["type"] as? String ?? "message"
         switch type {
         case "function_call":
@@ -156,14 +172,32 @@ enum CodexProtocolKernel {
             return out
 
         case "function_call_output":
+            let callId = item["call_id"] as? String ?? ""
             var out: [String: Any] = [
                 "type": "function_call_output",
-                "call_id": item["call_id"] as? String ?? "",
+                "call_id": callId,
             ]
             if let output = item["output"] {
-                out["output"] = output is String
+                let safeOutput: String = output is String
                     ? CodexTextSanitizer.outboundText(output as! String)
                     : jsonString(CodexTextSanitizer.outbound(output) ?? output)
+                // Codex 0.180.0 exec_command / write_stdin declare an object
+                // output_schema with required string `output`. Strict Responses
+                // relays reject plain-text function_call_output for those tools
+                // (`expected a JSON string because the function declares
+                // output_schema`), so wrap raw iSH output in the schema object.
+                let toolName = callNames[callId]
+                let needsSchemaWrap = mode != .native &&
+                    (toolName == "exec_command" || toolName == "write_stdin")
+                let alreadySchemaJSON: Bool = {
+                    guard let data = safeOutput.data(using: .utf8),
+                          let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                          obj["output"] is String else { return false }
+                    return true
+                }()
+                out["output"] = needsSchemaWrap && !alreadySchemaJSON
+                    ? jsonString(["output": safeOutput, "exit_code": 0])
+                    : safeOutput
             }
             return out
 
