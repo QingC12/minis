@@ -91,7 +91,7 @@ mkdir -p "$OUT_LIB_DIR" "$OUT_INC_DIR" "$TARGET_DIR"
 
 build_kernel() {
   echo "==> cargo build --release --target $TARGET_TRIPLE (crypto=$1)"
-  env "${HYPHEN_ENV[@]}" cargo build \
+  env ${HYPHEN_ENV[@]+"${HYPHEN_ENV[@]}"} cargo build \
     --manifest-path "$CRATE/Cargo.toml" \
     --release \
     --target "$TARGET_TRIPLE" \
