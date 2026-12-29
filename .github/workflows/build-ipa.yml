@@ -345,10 +345,10 @@ jobs:
           # [T-ci-speed] Bind cache to macOS major + pinned Xcode. The previous
           # cross-label restore-keys pulled a macOS 26 DerivedData onto a
           # macOS 15 runner, invalidating every object (~37+ min full rebuild).
-          key: xcode-${{ runner.os }}-xcode26.3-macos-${{ env.MACOS_MAJOR }}-${{ github.run_id }}
+          key: xcode-${{ runner.os }}-${{ runner.arch }}-xcode26.3-macos-${{ env.MACOS_MAJOR }}-${{ github.run_id }}
           restore-keys: |
+            xcode-${{ runner.os }}-${{ runner.arch }}-xcode26.3-macos-${{ env.MACOS_MAJOR }}-
             xcode-${{ runner.os }}-xcode26.3-macos-${{ env.MACOS_MAJOR }}-
-            xcode-${{ runner.os }}-xcode26.3-macos-${{ env.MACOS_MAJOR }}-intel-
 
       - name: Build app
         run: |
