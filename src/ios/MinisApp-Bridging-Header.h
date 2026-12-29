@@ -67,3 +67,7 @@
 
 // rclone static library (deps/frameworks/Rclone.xcframework) — see RcloneBridge.swift
 #import "librclone.h"
+
+// Codex relay transport kernel (deps/libs/libcodex_relay_core.a) — see
+// Providers/OpenAI/CodexRelayKernel.swift. Built by deps/build_codex_relay.sh.
+#import "codex_relay.h"

@@ -214,6 +214,7 @@
 		E5BSH0004 /* bashism_rules.json in Resources */ = {isa = PBXBuildFile; fileRef = E5BSH0014 /* bashism_rules.json */; };
 		E5BSH0005 /* bashism_test_vectors.json in Resources */ = {isa = PBXBuildFile; fileRef = E5BSH0015 /* bashism_test_vectors.json */; };
 		E5C000001 /* OpenAIProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5C000011 /* OpenAIProvider.swift */; };
+		E5CRY0001 /* CodexRelayKernel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5CRY0002 /* CodexRelayKernel.swift */; };
 		E5C000002 /* OpenAIAgentProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5C000012 /* OpenAIAgentProvider.swift */; };
 		E5C000003 /* OpenAIModelsAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5C000013 /* OpenAIModelsAPI.swift */; };
 		E5C000004 /* CodexOAuthManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5C000014 /* CodexOAuthManager.swift */; };
@@ -1041,6 +1042,7 @@
 		E5BSH0014 /* bashism_rules.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = bashism_rules.json; path = ../shared/bashism/bashism_rules.json; sourceTree = SOURCE_ROOT; };
 		E5BSH0015 /* bashism_test_vectors.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = bashism_test_vectors.json; path = ../shared/bashism/bashism_test_vectors.json; sourceTree = SOURCE_ROOT; };
 		E5C000011 /* OpenAIProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenAIProvider.swift; sourceTree = "<group>"; };
+		E5CRY0002 /* CodexRelayKernel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexRelayKernel.swift; sourceTree = "<group>"; };
 		E5C000012 /* OpenAIAgentProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenAIAgentProvider.swift; sourceTree = "<group>"; };
 		E5C000013 /* OpenAIModelsAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenAIModelsAPI.swift; sourceTree = "<group>"; };
 		E5C000014 /* CodexOAuthManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexOAuthManager.swift; sourceTree = "<group>"; };
@@ -2098,6 +2100,7 @@
 			isa = PBXGroup;
 			children = (
 				E5C000011 /* OpenAIProvider.swift */,
+				E5CRY0002 /* CodexRelayKernel.swift */,
 				E5C0DE9B1 /* OpenCodeChannel.swift */,
 				E5SPDT0011 /* SpeedTier.swift */,
 				E5C000012 /* OpenAIAgentProvider.swift */,
@@ -3592,6 +3595,7 @@
 				E59000003 /* GeminiAgentProvider.swift in Sources */,
 				E5GWF0003 /* GeminiWireFormat.swift in Sources */,
 				E5C000001 /* OpenAIProvider.swift in Sources */,
+				E5CRY0001 /* CodexRelayKernel.swift in Sources */,
 				E5C0DE9A1 /* OpenCodeChannel.swift in Sources */,
 				E5SPDT0001 /* SpeedTier.swift in Sources */,
 				E5C000002 /* OpenAIAgentProvider.swift in Sources */,
@@ -4079,7 +4083,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.28;
+				MARKETING_VERSION = 1.29;
 				PRODUCT_BUNDLE_IDENTIFIER = com.openminis.app.FileProvider;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -4130,11 +4134,12 @@
 					"@executable_path/Frameworks",
 				);
 				LIBRARY_SEARCH_PATHS = "$(ISH_LIBS_DIR)";
-				MARKETING_VERSION = 1.28;
+				MARKETING_VERSION = 1.29;
 				OTHER_LDFLAGS = (
 					"-lish_emu",
 					"-lish",
 					"-lfakefs",
+					"-lcodex_relay_core",
 					"-force_load",
 					"$(ISH_LIBS_DIR)/libish_aot.a",
 					"-Wl,-stack_size,0x1000000",
@@ -4235,7 +4240,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.28;
+				MARKETING_VERSION = 1.29;
 				PRODUCT_BUNDLE_IDENTIFIER = com.openminis.app.AgentWidget;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -4262,7 +4267,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.28;
+				MARKETING_VERSION = 1.29;
 				PRODUCT_BUNDLE_IDENTIFIER = com.openminis.app.ShareExtension;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -4579,11 +4584,12 @@
 					"@executable_path/Frameworks",
 				);
 				LIBRARY_SEARCH_PATHS = "$(ISH_LIBS_DIR)";
-				MARKETING_VERSION = 1.28;
+				MARKETING_VERSION = 1.29;
 				OTHER_LDFLAGS = (
 					"-lish_emu",
 					"-lish",
 					"-lfakefs",
+					"-lcodex_relay_core",
 					"-force_load",
 					"$(ISH_LIBS_DIR)/libish_aot.a",
 				);
@@ -4638,11 +4644,12 @@
 					"@executable_path/Frameworks",
 				);
 				LIBRARY_SEARCH_PATHS = "$(ISH_LIBS_DIR)";
-				MARKETING_VERSION = 1.28;
+				MARKETING_VERSION = 1.29;
 				OTHER_LDFLAGS = (
 					"-lish_emu",
 					"-lish",
 					"-lfakefs",
+					"-lcodex_relay_core",
 					"-force_load",
 					"$(ISH_LIBS_DIR)/libish_aot.a",
 					"-Wl,-stack_size,0x1000000",
@@ -4674,7 +4681,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.28;
+				MARKETING_VERSION = 1.29;
 				PRODUCT_BUNDLE_IDENTIFIER = com.openminis.app.ShareExtension;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -4701,7 +4708,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.28;
+				MARKETING_VERSION = 1.29;
 				PRODUCT_BUNDLE_IDENTIFIER = com.openminis.app.ShareExtension;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -4728,7 +4735,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.28;
+				MARKETING_VERSION = 1.29;
 				PRODUCT_BUNDLE_IDENTIFIER = com.openminis.app.FileProvider;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -4755,7 +4762,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.28;
+				MARKETING_VERSION = 1.29;
 				PRODUCT_BUNDLE_IDENTIFIER = com.openminis.app.FileProvider;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -4782,7 +4789,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.28;
+				MARKETING_VERSION = 1.29;
 				PRODUCT_BUNDLE_IDENTIFIER = com.openminis.app.AgentWidget;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -4809,7 +4816,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.28;
+				MARKETING_VERSION = 1.29;
 				PRODUCT_BUNDLE_IDENTIFIER = com.openminis.app.AgentWidget;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;

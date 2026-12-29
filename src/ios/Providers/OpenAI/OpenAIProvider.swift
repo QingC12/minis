@@ -754,6 +754,13 @@ final class OpenAIProvider: LLMProvider {
             stream: true
         )
 
+        // [T-codex-relay-kernel] Non-agent streaming (title generation,
+        // model-use bridge, Quick Test) shares the same provider UA and must
+        // not fall back to URLSession with a codex_cli_rs User-Agent.
+        if CodexRelayKernel.isEligible(provider: self, isResponsesAPI: !useChat) {
+            return try await relayStreamMessage(request: request)
+        }
+
         // [T-ios-stream-connection-reuse] Own session for this stream; see
         // `makeStreamingSession()`. Invalidated on every exit path below.
         let (session, byteStream, response, trace) = try await openStream(request)
@@ -838,6 +845,60 @@ final class OpenAIProvider: LLMProvider {
                     dataTask.cancel()
                     session.finishTasksAndInvalidate()
                 }
+            }
+        }
+    }
+
+    /// Non-agent Responses streaming over the Rust Codex transport kernel.
+    /// Mirrors `streamMessage`'s line parser so callers see identical chunks.
+    private func relayStreamMessage(request: URLRequest) async throws -> AsyncThrowingStream<LLMStreamChunk, Error> {
+        let relay = try await CodexRelayKernel.stream(
+            request: request,
+            body: nil,
+            providerInstanceId: providerInstanceId
+        )
+        if !(200..<300).contains(relay.status) {
+            var body = ""
+            do {
+                for try await line in relay.lines { body += line + "\n" }
+            } catch {
+                if body.isEmpty { body = error.localizedDescription }
+            }
+            throw mapHTTPError(statusCode: relay.status, body: body, response: relay.urlResponse)
+        }
+        return AsyncThrowingStream { continuation in
+            let pump = Task {
+                do {
+                    continuation.yield(.started)
+                    var sawFinished = false
+                    for try await line in relay.lines {
+                        guard line.hasPrefix("data:") else { continue }
+                        let after = line.dropFirst(5)
+                        let payload = after.first == " " ? String(after.dropFirst()) : String(after)
+                        if payload == "[DONE]" {
+                            sawFinished = true
+                            continuation.yield(.finished(stopReason: nil))
+                            break
+                        }
+                        guard let eventData = payload.data(using: .utf8),
+                              let event = try? JSONSerialization.jsonObject(with: eventData) as? [String: Any] else { continue }
+                        if let text = self.parseResponsesAPITextDelta(event) {
+                            continuation.yield(.text(text))
+                        }
+                        if let usage = self.parseResponsesAPIUsage(event) {
+                            continuation.yield(.usage(usage))
+                        }
+                    }
+                    if !sawFinished {
+                        continuation.yield(.finished(stopReason: nil))
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: self.mapError(error))
+                }
+            }
+            continuation.onTermination = { _ in
+                pump.cancel()
             }
         }
     }
@@ -1132,6 +1193,31 @@ final class OpenAIProvider: LLMProvider {
         )
         logOutgoingRequest(url: url, headers: request.allHTTPHeaderFields, body: body)
         #endif
+
+        // [T-codex-relay-kernel] Custom-base Responses channels that use the
+        // Codex CLI UA preset go through the Rust transport kernel
+        // (CodexRelayKernel: reqwest + rustls + h2), so the request carries the
+        // Codex identity headers, client_metadata and a codex-rs-family TLS/HTTP2
+        // fingerprint. Every other path (official Codex OAuth, API-key Chat
+        // Completions, plain Responses without the Codex preset) continues below
+        // on URLSession unchanged.
+        if CodexRelayKernel.isEligible(provider: self, isResponsesAPI: isResponsesAPI) {
+            let relay = try await CodexRelayKernel.stream(
+                request: request,
+                body: body,
+                providerInstanceId: providerInstanceId
+            )
+            if !(200..<300).contains(relay.status) {
+                var errorBody = ""
+                do {
+                    for try await line in relay.lines { errorBody += line + "\n" }
+                } catch {
+                    if errorBody.isEmpty { errorBody = error.localizedDescription }
+                }
+                throw mapHTTPError(statusCode: relay.status, body: errorBody, response: relay.urlResponse)
+            }
+            return (relay.lines, relay.status)
+        }
 
         // [T-sse-idle-timeout] A provider whose response idle timeout is set
         // above the session's 600 s needs the transport to wait as long, or

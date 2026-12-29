@@ -1,0 +1,42 @@
+[package]
+name = "codex-relay-core"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "In-process Codex CLI transport kernel for Minis (reqwest + rustls, C ABI)"
+
+[lib]
+name = "codex_relay_core"
+crate-type = ["staticlib", "rlib"]
+
+[features]
+# aws-lc-provider matches codex-rs 0.179.0's rustls crypto provider
+# (codex-rs/utils/rustls-provider installs aws_lc_rs). ring-provider is a
+# build-time fallback (`CODEX_RELAY_CRYPTO=ring ./deps/build_codex_relay.sh`).
+default = ["aws-lc-provider"]
+aws-lc-provider = ["rustls/aws_lc_rs"]
+ring-provider = ["rustls/ring"]
+
+[dependencies]
+# Same HTTP stack family as codex-rs 0.179.0: reqwest 0.12 + hyper/h2 +
+# rustls 0.23. Default features (native-tls) are off because ClientBuilder
+# explicitly calls .use_rustls_tls(), just like codex-http-client.
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "net", "io-util"] }
+reqwest = { version = "0.12.28", default-features = false, features = [
+    "rustls-tls",
+    "rustls-tls-native-roots",
+    "http2",
+    "stream",
+    "gzip",
+    "zstd",
+    "json",
+] }
+rustls = { version = "0.23.46", default-features = false, features = ["std"] }
+futures-util = "0.3"
+serde_json = "1"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = "debuginfo"

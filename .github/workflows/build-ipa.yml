@@ -161,6 +161,23 @@ jobs:
       - name: Build rclone
         run: test -d deps/frameworks/Rclone.xcframework || ./deps/build_rclone_ios.sh
 
+      # [T-codex-relay-kernel] Rust transport kernel for custom-base Responses
+      # requests using the Codex CLI UA preset. Kept on its own cache key so the
+      # existing deps cache (LAME/FFmpeg/iSH/rootfs/rclone) is never invalidated
+      # by kernel edits: only the target dir + cargo registry are cached here.
+      - name: Cache codex relay kernel
+        uses: actions/cache@v4
+        with:
+          path: |
+            deps/build/codex-relay-target
+            ~/.cargo/registry
+          key: codex-relay-${{ runner.os }}-${{ hashFiles('deps/codex-relay/Cargo.toml', 'deps/codex-relay/Cargo.lock', 'deps/codex-relay/src/**', 'deps/build_codex_relay.sh') }}
+          restore-keys: |
+            codex-relay-${{ runner.os }}-
+
+      - name: Build codex relay kernel
+        run: ./deps/build_codex_relay.sh
+
       - name: Restore Xcode build cache
         uses: actions/cache@v4
         with:
