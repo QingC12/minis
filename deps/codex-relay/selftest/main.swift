@@ -127,7 +127,7 @@ guard parsed["prompt_cache_key"] as? String == sessionId else { fail("prompt_cac
 guard json.lowercased().contains("minis") == false else { fail("Minis marker leaked into wire body") }
 
 guard let input = parsed["input"] as? [[String: Any]],
-      let first = input.first,
+      let first = input.first(where: { $0["role"] as? String == "user" }),
       let content = first["content"] as? [[String: Any]],
       let text = content.first?["text"] as? String else {
     fail("input text unavailable")
