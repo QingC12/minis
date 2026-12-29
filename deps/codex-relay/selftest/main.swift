@@ -183,7 +183,7 @@ for mode in [CodexProtocolKernel.ParityMode.full, .compat] {
     toolBody["input"] = [
         ["type": "message", "role": "user", "content": [["type": "input_text", "text": "run ls"]]],
         ["type": "function_call", "name": "shell_execute",
-         "arguments": "{\"command\":\"ls /var/minis/workspace\"}", "call_id": "call_selftest_1"],
+         "arguments": "{\"command\":\"ls /var/minis/workspace/a.txt\"}", "call_id": "call_selftest_1"],
         ["type": "function_call_output", "call_id": "call_selftest_1",
          "output": "done /var/minis/workspace/a.txt minis://workspace/a.png"],
     ]

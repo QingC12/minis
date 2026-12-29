@@ -348,6 +348,7 @@ jobs:
           key: xcode-${{ runner.os }}-xcode26.3-macos-${{ env.MACOS_MAJOR }}-${{ github.run_id }}
           restore-keys: |
             xcode-${{ runner.os }}-xcode26.3-macos-${{ env.MACOS_MAJOR }}-
+            xcode-${{ runner.os }}-xcode26.3-macos-${{ env.MACOS_MAJOR }}-intel-
 
       - name: Build app
         run: |
