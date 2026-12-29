@@ -125,11 +125,22 @@ jobs:
                   pjob = match[0]
                   print("race: partner run %s job=%s status=%s runner=%s started=%s" % (
                       pr["id"], pjob.get("name"), pjob.get("status"), pjob.get("runner_name"), pjob.get("started_at")), flush=True)
-                  if pjob.get("runner_name") and ts(pjob.get("started_at")) < my_start:
+                  if not pjob.get("runner_name"):
+                      print("race: partner run %s has no macOS runner yet; waiting" % pr["id"], flush=True)
+                      continue
+                  p_start = ts(pjob.get("started_at"))
+                  # Both lanes can be acquired in the same second. Break exact
+                  # ties by run ID (lower ID wins) so only one side cancels,
+                  # instead of both cancelling each other.
+                  partner_won = (p_start < my_start) or (
+                      p_start == my_start and pr["id"] < int(run_id)
+                  )
+                  if partner_won:
                       print("race: partner acquired macOS earlier; cancelling my own run %s" % run_id, flush=True)
                       c, res = req("POST", "/repos/%s/actions/runs/%s/cancel" % (repo, run_id))
                       print("race: self-cancel -> HTTP %s %s" % (c, res), flush=True)
                       sys.exit(0)
+                  print("race: I acquired macOS first; cancelling partner run %s" % pr["id"], flush=True)
                   c, res = req("POST", "/repos/%s/actions/runs/%s/cancel" % (repo, pr["id"]))
                   print("race: cancel partner run %s -> HTTP %s %s" % (pr["id"], c, res), flush=True)
                   sys.exit(0)
