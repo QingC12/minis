@@ -358,8 +358,10 @@ enum CodexRelayIdentity {
            !cacheKey.isEmpty {
             seed = cacheKey
         } else {
-            let data = (input.flatMap { try? JSONSerialization.data(withJSONObject: $0, options: [.sortedKeys]) })
-                ?? Data("empty".utf8)
+            let data = (input.flatMap { value in
+                guard JSONSerialization.isValidJSONObject(value) else { return nil }
+                return try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys])
+            }) ?? Data("empty".utf8)
             let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
             seed = "input-" + digest
         }

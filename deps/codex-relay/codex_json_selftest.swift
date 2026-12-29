@@ -1,0 +1,147 @@
+// Runtime self-test for the Codex protocol JSON writer.
+// Compiled and executed on the macOS CI runner by .github/workflows/build-ipa.yml:
+//   swiftc src/ios/Providers/OpenAI/CodexCLIProtocolAssets.swift \
+//          src/ios/Providers/OpenAI/CodexTextSanitizer.swift \
+//          src/ios/Providers/OpenAI/CodexProtocolKernel.swift \
+//          deps/codex-relay/codex_json_selftest.swift -o /tmp/codex_json_selftest
+//   /tmp/codex_json_selftest
+//
+// Guards against the 1.32 crash in CodexProtocolKernel.jsonString: iOS
+// JSONSerialization throws an uncatchable ObjC NSException for top-level
+// scalars (NSString / NSNumber), which `try?` cannot catch.
+
+import Foundation
+
+func fail(_ message: String) -> Never {
+    fputs("Codex JSON self-test FAILED: \(message)\n", stderr)
+    exit(1)
+}
+
+let sessionId = "00000000-0000-5000-8000-000000000001"
+let metadata = [
+    "x-codex-installation-id": "11111111-1111-5111-8111-111111111111",
+    "originator": "codex_cli_rs",
+    "session_id": sessionId,
+]
+
+let tricky = "quotes \" backslash \\ newline \n tab \t unicode 中文 /var/minis/workspace/a.txt minis://attachments/x.png"
+
+let body: [String: Any] = [
+    "model": "gpt-5.2-codex",
+    "service_tier": "priority",
+    "input": [
+        [
+            "type": "message",
+            "role": "user",
+            "content": [["type": "input_text", "text": tricky]],
+        ],
+        [
+            "type": "function_call",
+            "name": "shell_execute",
+            "call_id": "call_1",
+            "arguments": "{\"command\":\"ls /var/minis/workspace\"}",
+        ],
+        [
+            "type": "function_call_output",
+            "call_id": "call_1",
+            "output": "done /var/minis/workspace/a.txt",
+        ],
+    ],
+    "reasoning": ["effort": "high", "summary": "auto"],
+    "stream_options": ["reasoning_summary_delivery": "sequential_cutoff"],
+    "prompt_cache_options": ["ttl": "extended"],
+    "text": ["verbosity": "medium"],
+    "nullable": NSNull(),
+    "count": 42,
+    "ratio": 0.25,
+    "flag": true,
+]
+
+let json = CodexProtocolKernel.rewrite(
+    body: body,
+    model: "gpt-5.2-codex",
+    sessionId: sessionId,
+    clientMetadata: metadata
+)
+
+guard let data = json.data(using: .utf8),
+      let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+    fail("rewritten body is not valid JSON: \(json.prefix(400))")
+}
+
+let expectedOrder = [
+    "model", "stream", "service_tier", "input", "tools", "tool_choice",
+    "parallel_tool_calls", "reasoning", "store", "stream_options", "include",
+    "prompt_cache_key", "prompt_cache_options", "text", "client_metadata",
+]
+func topLevelKeyOffsets(_ json: String) -> [String: Int] {
+    let chars = Array(json)
+    var offsets: [String: Int] = [:]
+    var depth = 0
+    var inString = false
+    var escape = false
+    var keyStart: Int? = nil
+    for i in 0..<chars.count {
+        let c = chars[i]
+        if inString {
+            if escape { escape = false; continue }
+            if c == "\\" { escape = true; continue }
+            if c == "\"" {
+                inString = false
+                if depth == 1, let start = keyStart {
+                    var j = i + 1
+                    while j < chars.count && (chars[j] == " " || chars[j] == "\t") { j += 1 }
+                    if j < chars.count && chars[j] == ":" {
+                        offsets[String(chars[start..<i])] = start
+                    }
+                }
+                keyStart = nil
+            }
+            continue
+        }
+        if c == "\"" { inString = true; keyStart = i + 1; continue }
+        if c == "{" || c == "[" { depth += 1 }
+        else if c == "}" || c == "]" { depth -= 1 }
+    }
+    return offsets
+}
+
+let offsets = topLevelKeyOffsets(json)
+var positions: [Int] = []
+for key in expectedOrder {
+    guard let offset = offsets[key] else { fail("missing top-level field \(key)") }
+    positions.append(offset)
+}
+guard positions == positions.sorted() else { fail("field order drift") }
+
+guard parsed["model"] as? String == "gpt-5.2-codex" else { fail("model mismatch") }
+guard parsed["stream"] as? Bool == true else { fail("stream mismatch") }
+guard parsed["store"] as? Bool == false else { fail("store mismatch") }
+guard parsed["tool_choice"] as? String == "auto" else { fail("tool_choice mismatch") }
+guard parsed["prompt_cache_key"] as? String == sessionId else { fail("prompt_cache_key mismatch") }
+guard parsed["nullable"] is NSNull else { fail("NSNull lost") }
+guard parsed["count"] as? Int == 42 else { fail("integer lost") }
+guard parsed["ratio"] as? Double == 0.25 else { fail("double lost") }
+guard parsed["flag"] as? Bool == true else { fail("bool lost") }
+guard json.lowercased().contains("minis") == false else { fail("Minis marker leaked into wire body") }
+
+guard let input = parsed["input"] as? [[String: Any]],
+      let first = input.first,
+      let content = first["content"] as? [[String: Any]],
+      let text = content.first?["text"] as? String else {
+    fail("input text unavailable")
+}
+guard text.contains("quotes \" backslash \\ newline \n tab \t unicode 中文") else {
+    fail("escaping corrupted content: \(text)")
+}
+guard text.contains("/workspace/workspace/a.txt") else {
+    fail("outbound path sanitization failed: \(text)")
+}
+guard CodexTextSanitizer.inboundText("/workspace/workspace/a.txt") == "/var/minis/workspace/a.txt" else {
+    fail("inbound path restoration failed")
+}
+guard CodexTextSanitizer.inboundText("file://workspace/a.png") == "minis://workspace/a.png" else {
+    fail("inbound URL restoration failed")
+}
+
+print("Codex JSON self-test OK: \(expectedOrder.count) ordered fields, \(json.count) bytes, zero Minis markers")

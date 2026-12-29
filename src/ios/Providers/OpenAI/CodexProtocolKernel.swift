@@ -203,9 +203,47 @@ enum CodexProtocolKernel {
 
     // MARK: - Ordered JSON (Codex struct field order)
 
+    /// Serializes one JSON value, including top-level scalars (keys, `model`,
+    /// `tool_choice`, booleans). `JSONSerialization.data(withJSONObject:)` on
+    /// iOS throws an uncatchable ObjC `NSInvalidArgumentException` for any
+    /// top-level NSString/NSNumber ("Invalid top-level type in JSON write"),
+    /// and Swift `try?` does not catch NSExceptions — that crashed 1.32 on the
+    /// first Codex chat request (`orderedJSON` -> `jsonString("model")`).
     private static func jsonString(_ value: Any) -> String {
-        guard let data = try? JSONSerialization.data(withJSONObject: value, options: []) else { return "{}" }
+        if let str = value as? String { return escapeJSON(str) }
+        if let bool = value as? Bool { return bool ? "true" : "false" }
+        if value is NSNull { return "null" }
+        if let dbl = value as? Double, !dbl.isFinite { return "null" }
+        if let flt = value as? Float, !flt.isFinite { return "null" }
+        if let number = value as? NSNumber { return number.stringValue }
+        guard JSONSerialization.isValidJSONObject(value),
+              let data = try? JSONSerialization.data(withJSONObject: value, options: []) else {
+            return "{}"
+        }
         return String(decoding: data, as: UTF8.self)
+    }
+
+    private static func escapeJSON(_ s: String) -> String {
+        var out = "\""
+        out.reserveCapacity(s.count + 2)
+        for scalar in s.unicodeScalars {
+            switch scalar {
+            case "\"": out += "\\\""
+            case "\\": out += "\\\\"
+            case "\n": out += "\\n"
+            case "\r": out += "\\r"
+            case "\t": out += "\\t"
+            case "\u{08}": out += "\\b"
+            case "\u{0C}": out += "\\f"
+            default:
+                if scalar.value < 0x20 {
+                    out += String(format: "\\u%04x", scalar.value)
+                } else {
+                    out.unicodeScalars.append(scalar)
+                }
+            }
+        }
+        return out + "\""
     }
 
     private static func orderedJSON(_ fields: [(String, Any)]) -> String {

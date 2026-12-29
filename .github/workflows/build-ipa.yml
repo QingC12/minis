@@ -182,6 +182,20 @@ jobs:
             src/ios/Providers/OpenAI/OpenAIProvider.swift \
             src/ios/Providers/OpenAI/OpenAIAgentProvider.swift
 
+      # [FIX-1.33-codex-json-crash] Compile and run the real Codex JSON writer
+      # on macOS before the slow Xcode build. Catches top-level scalar
+      # JSONSerialization exceptions (1.32 SIGABRT) and outbound Minis leaks.
+      - name: Self-test Codex protocol JSON serialization
+        run: |
+          set -euo pipefail
+          swiftc \
+            src/ios/Providers/OpenAI/CodexCLIProtocolAssets.swift \
+            src/ios/Providers/OpenAI/CodexTextSanitizer.swift \
+            src/ios/Providers/OpenAI/CodexProtocolKernel.swift \
+            deps/codex-relay/codex_json_selftest.swift \
+            -o /tmp/codex_json_selftest
+          /tmp/codex_json_selftest
+
       - name: Free disk space
         run: |
           sudo rm -rf /Library/Developer/CoreSimulator/Caches/* || true
