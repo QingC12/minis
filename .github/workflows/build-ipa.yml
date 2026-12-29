@@ -152,11 +152,23 @@ jobs:
           xcodebuild -version || true
           xcrun --sdk iphoneos --show-sdk-version || true
 
-      - name: Select newest Xcode
+      # [T-ci-speed] Hosted macOS images ship several Xcode versions (26.0 ...
+      # 26.6). "Select newest" picked 26.6 on one runner and 26.3 on another;
+      # switching Xcode/SDK invalidated every DerivedData object and forced a
+      # ~49 min full rebuild even when the cache restored successfully.
+      # Pin 26.3 (present on both Intel image generations) so incremental Swift
+      # compilation actually hits across runs.
+      - name: Select pinned Xcode 26.3
         run: |
           set -euo pipefail
-          BEST="$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -1)"
-          if [ -n "$BEST" ]; then sudo xcode-select -s "$BEST"; fi
+          PINNED="/Applications/Xcode_26.3.app"
+          if [ -d "$PINNED" ]; then
+            sudo xcode-select -s "$PINNED"
+          else
+            echo "pinned Xcode 26.3 missing; falling back to newest installed"
+            BEST="$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -1)"
+            if [ -n "$BEST" ]; then sudo xcode-select -s "$BEST"; fi
+          fi
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
 
@@ -166,6 +178,7 @@ jobs:
             src/ios/Providers/OpenAI/CodexCLIProtocolAssets.swift \
             src/ios/Providers/OpenAI/CodexProtocolKernel.swift \
             src/ios/Providers/OpenAI/CodexRelayKernel.swift \
+            src/ios/Providers/OpenAI/CodexTextSanitizer.swift \
             src/ios/Providers/OpenAI/OpenAIProvider.swift \
             src/ios/Providers/OpenAI/OpenAIAgentProvider.swift
 
@@ -300,10 +313,10 @@ jobs:
           # Swift compilation and restores the previous DerivedData, so a
           # follow-up run only recompiles the changed files. New key every
           # run; restore-keys picks the most recent cache as the base.
-          key: xcode-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}
+          key: xcode-${{ runner.os }}-${{ runner.arch }}-xcode26.3-${{ inputs.runner_label || 'macos-15-intel' }}-${{ github.run_id }}
           restore-keys: |
-            xcode-${{ runner.os }}-${{ runner.arch }}-
-            xcode-${{ runner.os }}-
+            xcode-${{ runner.os }}-${{ runner.arch }}-xcode26.3-${{ inputs.runner_label || 'macos-15-intel' }}-
+            xcode-${{ runner.os }}-${{ runner.arch }}-xcode26.3-
 
       - name: Build app
         run: |
@@ -313,6 +326,7 @@ jobs:
             -destination 'generic/platform=iOS' \
             -derivedDataPath build \
             -parallelizeTargets \
+            -jobs "$(sysctl -n hw.ncpu)" \
             IPHONEOS_DEPLOYMENT_TARGET=16.0 \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             SWIFT_COMPILATION_MODE=incremental \

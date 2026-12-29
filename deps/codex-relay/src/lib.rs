@@ -191,8 +191,13 @@ fn http_client(rt: &tokio::runtime::Runtime) -> Result<&'static reqwest::Client,
     }
     ensure_crypto_provider();
     let _guard = rt.enter();
+    // Match codex-rs/http-client/src/client_builder.rs HTTP/2 keep-alive and
+    // rustls transport defaults so the h2 connection behaviour aligns with the
+    // official CLI (prior-knowledge is only for h2c and is not used on HTTPS).
     let client = reqwest::Client::builder()
         .use_rustls_tls()
+        .http2_keep_alive_interval(Duration::from_secs(30))
+        .http2_keep_alive_timeout(Duration::from_secs(10))
         .connect_timeout(Duration::from_secs(30))
         .build()
         .map_err(|e| format!("client build failed: {e}"))?;

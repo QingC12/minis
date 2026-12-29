@@ -109,6 +109,15 @@ final class OpenAIProvider: LLMProvider {
     // the catalog would offer models the inference fingerprint cannot use.
     static let codexClientVersion = "0.180.0"
 
+    /// Mirrors `get_codex_user_agent()` from
+    /// `codex-rs/login/src/auth/default_client.rs:154-180`:
+    /// `<originator>/<version> (<os> <version>; <arch>) <terminal-detection>`.
+    /// iOS has no terminal emulator, so the trailing segment is the neutral
+    /// `codex_cli` identifier; no Minis branding appears in the UA.
+    static var codexUserAgent: String {
+        "codex_cli_rs/\(codexClientVersion) (iOS \(DeviceInfo.systemVersion); arm64) codex_cli"
+    }
+
     /// [T-codex-fast-mode] UserDefaults key for the Codex Fast Mode toggle.
     /// Read at request-build time (not cached at init) so flipping the "..."
     /// menu toggle affects the very next request of an ongoing session.
@@ -1095,7 +1104,7 @@ final class OpenAIProvider: LLMProvider {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
             request.setValue(Self.codexClientVersion, forHTTPHeaderField: "Version")
             request.setValue("responses=experimental", forHTTPHeaderField: "Openai-Beta")
-            request.setValue("codex_cli_rs/\(Self.codexClientVersion) (iOS; arm64)", forHTTPHeaderField: "User-Agent")
+            request.setValue(Self.codexUserAgent, forHTTPHeaderField: "User-Agent")
             request.setValue("codex_cli_rs", forHTTPHeaderField: "Originator")
             if let accountId = codexAccountId {
                 request.setValue(accountId, forHTTPHeaderField: "Chatgpt-Account-Id")
@@ -1473,7 +1482,7 @@ final class OpenAIProvider: LLMProvider {
         if isCodexOAuth {
             request.setValue(Self.codexClientVersion, forHTTPHeaderField: "Version")
             request.setValue("responses=experimental", forHTTPHeaderField: "Openai-Beta")
-            request.setValue("codex_cli_rs/\(Self.codexClientVersion) (iOS; arm64)", forHTTPHeaderField: "User-Agent")
+            request.setValue(Self.codexUserAgent, forHTTPHeaderField: "User-Agent")
             request.setValue("codex_cli_rs", forHTTPHeaderField: "Originator")
             if let accountId = codexAccountId {
                 request.setValue(accountId, forHTTPHeaderField: "Chatgpt-Account-Id")
@@ -2359,7 +2368,7 @@ final class OpenAIProvider: LLMProvider {
             "Authorization": "Bearer \(token)",
             "Version": codexClientVersion,
             "OpenAI-Beta": "responses=experimental",
-            "User-Agent": "codex_cli_rs/\(codexClientVersion) (iOS; arm64)",
+            "User-Agent": codexUserAgent,
             "Originator": "codex_cli_rs",
             "Accept": "application/json",
             "Content-Type": "application/json",

@@ -336,7 +336,7 @@ final class QuotaStore: ObservableObject {
             ctx.extraHeaders = ClaudeCLIMimicry.headers
         case .codexSubscription:
             // Same identity the Codex chat requests send (OpenAIProvider).
-            var h = ["User-Agent": "codex_cli_rs/\(OpenAIProvider.codexClientVersion) (iOS; arm64)",
+            var h = ["User-Agent": OpenAIProvider.codexUserAgent,
                      "Originator": "codex_cli_rs"]
             if let account = CodexOAuthManager.shared.accountId(instanceId: d.instanceId) {
                 h["ChatGPT-Account-Id"] = account

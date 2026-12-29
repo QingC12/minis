@@ -148,7 +148,11 @@ do {
     checkEq("Chatgpt-Account-Id", h["Chatgpt-Account-Id"], "acc")
     checkEq("OpenAI-Beta", h["OpenAI-Beta"], "responses=experimental")
     checkEq("Originator", h["Originator"], "codex_cli_rs")
-    checkEq("Codex-style UA", h["User-Agent"], "codex_cli_rs/0.180.0 (iOS; arm64)")
+    let providerSource = source("src/ios/Providers/OpenAI/OpenAIProvider.swift")
+    check("Codex-style UA uses shared codexUserAgent",
+          providerSource.contains("\"User-Agent\": codexUserAgent"))
+    check("Codex UA carries OS version and terminal segment",
+          providerSource.contains("(iOS \\(DeviceInfo.systemVersion); arm64) codex_cli"))
     checkEq("Accept JSON (sync reply, not SSE)", h["Accept"], "application/json")
     checkEq("request id", h["x-codex-imagegen-request-id"], "r1")
     checkEq("turn id", h["x-codex-image-turn-id"], "t1")

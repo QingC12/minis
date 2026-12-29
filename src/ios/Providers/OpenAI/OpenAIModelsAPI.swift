@@ -231,7 +231,7 @@ enum OpenAIModelsAPI {
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        request.setValue("codex_cli_rs/\(version) (iOS; arm64)", forHTTPHeaderField: "User-Agent")
+        request.setValue(OpenAIProvider.codexUserAgent, forHTTPHeaderField: "User-Agent")
         request.setValue("codex_cli_rs", forHTTPHeaderField: "Originator")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let accountId { request.setValue(accountId, forHTTPHeaderField: "Chatgpt-Account-Id") }

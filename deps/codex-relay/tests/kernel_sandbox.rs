@@ -98,7 +98,7 @@ fn drain_lines(handle: *mut CodexRelayHandle) -> Vec<String> {
 #[test]
 fn sse_streaming_preserves_headers_body_and_lines() {
     let body = r#"{"model":"gpt-5","stream":true,"prompt_cache_key":"00000000-0000-5000-8000-000000000001"}"#;
-    let headers = r#"{"User-Agent":"codex_cli_rs/0.180.0 (iOS; arm64)","Version":"0.180.0","Openai-Beta":"responses=experimental","Originator":"codex_cli_rs","Chatgpt-Account-Id":"11111111-1111-5111-8111-111111111111","session-id":"00000000-0000-5000-8000-000000000001","x-codex-window-id":"22222222-2222-5222-8222-222222222222","Authorization":"Bearer test-key","Content-Length":"99999"}"#;
+    let headers = r#"{"User-Agent":"codex_cli_rs/0.180.0 (iOS 26.5; arm64) codex_cli","Version":"0.180.0","Openai-Beta":"responses=experimental","Originator":"codex_cli_rs","Chatgpt-Account-Id":"11111111-1111-5111-8111-111111111111","session-id":"00000000-0000-5000-8000-000000000001","x-codex-window-id":"22222222-2222-5222-8222-222222222222","Authorization":"Bearer test-key","Content-Length":"99999"}"#;
     let sse = "data: {\"type\":\"response.created\"}\r\n\r\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"hello\"}\r\n\r\ndata: [DONE]\r\n\r\n";
     let (url, rx) = spawn_server("200 OK", "", sse);
 
@@ -126,7 +126,7 @@ fn sse_streaming_preserves_headers_body_and_lines() {
     let request = rx.recv_timeout(Duration::from_secs(5)).expect("request seen");
     assert!(request.starts_with("POST /v1/responses HTTP/1.1"), "{request}");
     for expected in [
-        "user-agent: codex_cli_rs/0.180.0 (iOS; arm64)",
+        "user-agent: codex_cli_rs/0.180.0 (iOS 26.5; arm64) codex_cli",
         "version: 0.180.0",
         "openai-beta: responses=experimental",
         "originator: codex_cli_rs",

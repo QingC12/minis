@@ -74,7 +74,9 @@ enum ClientUserAgentPreset {
         Preset(
             id: id,
             displayName: displayName,
-            userAgent: "codex_cli_rs/\(codexClientVersion)\(suffix)",
+            userAgent: suffix.isEmpty
+                ? OpenAIProvider.codexUserAgent
+                : "codex_cli_rs/\(codexClientVersion)\(suffix)",
             extraHeaders: ["Originator": "codex_cli_rs"],
             note: note
         )

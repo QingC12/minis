@@ -54,7 +54,8 @@ enum CodexRelayKernel {
         request: URLRequest,
         body explicitBody: [String: Any]? = nil,
         providerInstanceId: String?,
-        rawBodyJSON: String? = nil
+        rawBodyJSON: String? = nil,
+        turnState: String? = nil
     ) async throws -> CodexRelayResponse {
         guard let url = request.url else {
             throw CodexRelayError("CodexRelayKernel: missing URL")
@@ -90,6 +91,17 @@ enum CodexRelayKernel {
         headers["x-codex-exclude"] = CodexCLIProtocolAssets.excludeHeader
         headers["x-codex-exclude-stream-fields"] = CodexCLIProtocolAssets.excludeStreamFields
         headers["x-codex-beta-features"] = CodexCLIProtocolAssets.betaFeaturesHeader
+        // Sticky-routing token replayed from the previous /responses response
+        // (codex-rs/core/src/client.rs:3272, codex-api/src/sse/responses.rs:77).
+        let stickyState = turnState ?? CodexRelayTurnState.value(
+            providerInstanceId: providerInstanceId,
+            sessionId: ids.sessionId
+        )
+        if let stickyState, !stickyState.isEmpty {
+            headers["x-codex-turn-state"] = stickyState
+        }
+        // `x-codex-routing-hint` is first-party ChatGPT backend only
+        // (codex-rs/core/src/client.rs:1723); third-party relays do not receive it.
         // Legacy CamelCase variants kept for relays/whitelists that read them.
         headers["Session_id"] = ids.sessionId
         headers["Conversation_id"] = ids.sessionId
@@ -106,6 +118,20 @@ enum CodexRelayKernel {
         metadata["thread_id"] = ids.threadId
         metadata["x-codex-window-id"] = ids.windowId
         metadata["turn_id"] = ids.turnId
+        // Additional codex-rs 0.180.0 client_metadata keys that can be derived
+        // locally without a first-party account/session tree
+        // (codex-rs/core/src/responses_metadata.rs:29-56).
+        metadata["agent_name"] = "codex"
+        metadata["window_number"] = "1"
+        metadata["request_kind"] = "generation"
+        metadata["turn_started_at_unix_ms"] = String(
+            Int(Date().timeIntervalSince1970 * 1000)
+        )
+        metadata["history_ingest_requested"] = "false"
+        metadata["analytics_enabled"] = "false"
+        if let stickyState, !stickyState.isEmpty {
+            metadata["x-codex-turn-state"] = stickyState
+        }
 
         // 3. Full ResponsesApiRequest body parity (instructions as first
         //    developer input item, Codex prompt text, Codex tool schemas,
@@ -165,6 +191,15 @@ enum CodexRelayKernel {
         }
 
         let responseHeaders = box.responseHeadersSnapshot()
+        if let nextState = responseHeaders.first(where: {
+            $0.key.lowercased() == "x-codex-turn-state"
+        })?.value, !nextState.isEmpty {
+            CodexRelayTurnState.store(
+                providerInstanceId: providerInstanceId,
+                sessionId: ids.sessionId,
+                value: nextState
+            )
+        }
         let httpResponse = HTTPURLResponse(
             url: url,
             statusCode: status,
@@ -334,7 +369,7 @@ enum CodexRelayIdentity {
             sessionId: derivedUUID(from: "session:" + seed),
             threadId: derivedUUID(from: "thread:" + seed),
             windowId: derivedUUID(from: "window:" + seed),
-            turnId: UUID().uuidString.lowercased()
+            turnId: derivedUUID(from: "turn:" + seed)
         )
     }
 
@@ -368,5 +403,29 @@ enum CodexRelayIdentity {
             hex.insert("-", at: hex.index(hex.startIndex, offsetBy: pos))
         }
         return hex
+    }
+}
+
+/// In-memory cache for Codex's `x-codex-turn-state` sticky-routing token.
+/// Scoped per provider instance and conversation so parallel chats never mix
+/// routing state; cleared automatically when the process exits.
+private enum CodexRelayTurnState {
+    private static let lock = NSLock()
+    private static var values: [String: String] = [:]
+
+    private static func key(providerInstanceId: String?, sessionId: String) -> String {
+        (providerInstanceId ?? "default") + "|" + sessionId
+    }
+
+    static func value(providerInstanceId: String?, sessionId: String) -> String? {
+        lock.lock()
+        defer { lock.unlock() }
+        return values[key(providerInstanceId: providerInstanceId, sessionId: sessionId)]
+    }
+
+    static func store(providerInstanceId: String?, sessionId: String, value: String) {
+        lock.lock()
+        values[key(providerInstanceId: providerInstanceId, sessionId: sessionId)] = value
+        lock.unlock()
     }
 }

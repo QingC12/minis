@@ -34,9 +34,25 @@ enum CodexProtocolKernel {
         fields.append(("parallel_tool_calls", true))
         fields.append(("reasoning", buildReasoning(from: body["reasoning"])))
         fields.append(("store", false))
+        // Codex 0.180.0 emits these optional fields only when negotiated
+        // (first-party concurrent reasoning summaries / explicit cache TTL /
+        // verbosity or output schema). Forward them when present, otherwise
+        // match the default third-party request shape exactly.
+        if let streamOptions = CodexTextSanitizer.outbound(body["stream_options"]) {
+            fields.append(("stream_options", streamOptions))
+        }
         fields.append(("include", ["reasoning.encrypted_content"]))
         fields.append(("prompt_cache_key", sessionId))
+        if let cacheOptions = CodexTextSanitizer.outbound(body["prompt_cache_options"]) {
+            fields.append(("prompt_cache_options", cacheOptions))
+        }
+        if let text = CodexTextSanitizer.outbound(body["text"]) {
+            fields.append(("text", text))
+        }
         fields.append(("client_metadata", clientMetadata))
+        // `access_programs` and `request_country` are first-party ChatGPT
+        // backend fields (Codex client.rs:2375, 2389); third-party relays
+        // never receive them from the official CLI either.
         return orderedJSON(fields)
     }
 
@@ -82,13 +98,14 @@ enum CodexProtocolKernel {
             let rawArgs = item["arguments"] as? String ?? "{}"
             let args = (try? JSONSerialization.jsonObject(with: Data(rawArgs.utf8)) as? [String: Any]) ?? [:]
             let (codexName, codexArgs) = wireToolCall(name: rawName, args: args)
+            let safeArgs = (CodexTextSanitizer.outbound(codexArgs) as? [String: Any]) ?? codexArgs
             var out: [String: Any] = [
                 "type": "function_call",
                 "name": codexName,
-                "arguments": jsonString(codexArgs),
+                "arguments": jsonString(safeArgs),
                 "call_id": item["call_id"] as? String ?? "",
             ]
-            if let id = item["id"] as? String { out["id"] = id }
+            if let id = item["id"] as? String { out["id"] = CodexTextSanitizer.outboundText(id) }
             return out
 
         case "function_call_output":
@@ -97,7 +114,9 @@ enum CodexProtocolKernel {
                 "call_id": item["call_id"] as? String ?? "",
             ]
             if let output = item["output"] {
-                out["output"] = output is String ? output : jsonString(output)
+                out["output"] = output is String
+                    ? CodexTextSanitizer.outboundText(output as! String)
+                    : jsonString(CodexTextSanitizer.outbound(output) ?? output)
             }
             return out
 
@@ -106,32 +125,32 @@ enum CodexProtocolKernel {
             let contentKind = role == "assistant" ? "output_text" : "input_text"
             let content = normalizeContent(item["content"], kind: contentKind)
             var out: [String: Any] = ["type": "message", "role": role, "content": content]
-            if let id = item["id"] as? String { out["id"] = id }
+            if let id = item["id"] as? String { out["id"] = CodexTextSanitizer.outboundText(id) }
             return out
 
         case "reasoning":
             var out: [String: Any] = ["type": "reasoning"]
-            if let summary = item["summary"] { out["summary"] = summary }
+            if let summary = CodexTextSanitizer.outbound(item["summary"]) { out["summary"] = summary }
             if let encrypted = item["encrypted_content"] { out["encrypted_content"] = encrypted }
-            if let id = item["id"] as? String { out["id"] = id }
+            if let id = item["id"] as? String { out["id"] = CodexTextSanitizer.outboundText(id) }
             return out
 
         default:
-            return item
+            return (CodexTextSanitizer.outbound(item) as? [String: Any]) ?? item
         }
     }
 
     private static func normalizeContent(_ raw: Any?, kind: String) -> [[String: Any]] {
         if let text = raw as? String {
-            return [["type": kind, "text": text]]
+            return [["type": kind, "text": CodexTextSanitizer.outboundText(text)]]
         }
         guard let parts = raw as? [[String: Any]] else { return [] }
         return parts.map { part in
             let t = part["type"] as? String ?? kind
             if t == "input_text" || t == "output_text" || t == "text" {
-                return ["type": kind, "text": part["text"] as? String ?? ""]
+                return ["type": kind, "text": CodexTextSanitizer.outboundText(part["text"] as? String ?? "")]
             }
-            return part
+            return (CodexTextSanitizer.outbound(part) as? [String: Any]) ?? part
         }
     }
 

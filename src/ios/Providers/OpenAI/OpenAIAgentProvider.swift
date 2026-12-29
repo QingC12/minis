@@ -760,7 +760,10 @@ final class OpenAIAgentProvider: AgentProvider {
                 let codexProtocol = CodexRelayKernel.isEligible(provider: provider, isResponsesAPI: true)
                 func yieldFunctionCall(_ call: ResponsesFunctionCallAssembler.Completed, source: String) {
                     let combinedId = Self.combineResponsesAPIIds(callId: call.callId, fcId: call.itemId)
-                    let args = Self.parseJsonToDict(call.json)
+                    let rawArgs = Self.parseJsonToDict(call.json)
+                    let args = codexProtocol
+                        ? ((CodexTextSanitizer.inbound(rawArgs) as? [String: Any]) ?? rawArgs)
+                        : rawArgs
                     let (nativeName, nativeArgs) = codexProtocol
                         ? CodexProtocolKernel.normalizeToolCall(name: call.name, args: args)
                         : (call.name, args)
