@@ -3,7 +3,7 @@
 //   swiftc src/ios/Providers/OpenAI/CodexCLIProtocolAssets.swift \
 //          src/ios/Providers/OpenAI/CodexTextSanitizer.swift \
 //          src/ios/Providers/OpenAI/CodexProtocolKernel.swift \
-//          deps/codex-relay/codex_json_selftest.swift -o /tmp/codex_json_selftest
+//          deps/codex-relay/selftest/main.swift -o /tmp/codex_json_selftest
 //   /tmp/codex_json_selftest
 //
 // Guards against the 1.32 crash in CodexProtocolKernel.jsonString: iOS
