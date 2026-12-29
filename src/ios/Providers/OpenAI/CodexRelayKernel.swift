@@ -53,7 +53,8 @@ enum CodexRelayKernel {
     static func stream(
         request: URLRequest,
         body explicitBody: [String: Any]? = nil,
-        providerInstanceId: String?
+        providerInstanceId: String?,
+        rawBodyJSON: String? = nil
     ) async throws -> CodexRelayResponse {
         guard let url = request.url else {
             throw CodexRelayError("CodexRelayKernel: missing URL")
@@ -74,19 +75,21 @@ enum CodexRelayKernel {
             providerInstanceId: providerInstanceId
         )
 
-        // 1. Codex CLI identity headers. Authorization / User-Agent / Accept /
-        //    Content-Type keep the values already built by OpenAIProvider.
+        // 1. Codex CLI 0.179.0 identity headers. Authorization / User-Agent /
+        //    Accept / Content-Type keep the values already built by OpenAIProvider.
         var headers = request.allHTTPHeaderFields ?? [:]
         headers["Version"] = OpenAIProvider.codexClientVersion
         headers["Openai-Beta"] = "responses=experimental"
-        headers["Originator"] = "codex_cli_rs"
+        headers["Originator"] = CodexCLIProtocolAssets.originator
         headers["Chatgpt-Account-Id"] = ids.accountId
         // codex-rs 0.179 session/thread headers (session-id == prompt_cache_key).
         headers["session-id"] = ids.sessionId
         headers["thread-id"] = ids.threadId
         headers["x-client-request-id"] = ids.threadId
         headers["x-codex-window-id"] = ids.windowId
-        headers["x-codex-exclude"] = "tools,usage.attribution"
+        headers["x-codex-exclude"] = CodexCLIProtocolAssets.excludeHeader
+        headers["x-codex-exclude-stream-fields"] = CodexCLIProtocolAssets.excludeStreamFields
+        headers["x-codex-beta-features"] = CodexCLIProtocolAssets.betaFeaturesHeader
         // Legacy CamelCase variants kept for relays/whitelists that read them.
         headers["Session_id"] = ids.sessionId
         headers["Conversation_id"] = ids.sessionId
@@ -96,24 +99,29 @@ enum CodexRelayKernel {
         //    x-codex-window-id, turn_id. Also bind prompt_cache_key to the
         //    session UUID: Minis' default cache key is "minis-<hex>", which both
         //    differs from codex's session-derived key and leaks "minis-" in body.
-        var augmentedBody = body
-        var metadata: [String: Any] = (body["client_metadata"] as? [String: Any]) ?? [:]
+        var metadata: [String: String] = [:]
         metadata["x-codex-installation-id"] = ids.installationId
-        metadata["originator"] = "codex_cli_rs"
+        metadata["originator"] = CodexCLIProtocolAssets.originator
         metadata["session_id"] = ids.sessionId
         metadata["thread_id"] = ids.threadId
         metadata["x-codex-window-id"] = ids.windowId
         metadata["turn_id"] = ids.turnId
-        augmentedBody["client_metadata"] = metadata
-        augmentedBody["prompt_cache_key"] = ids.sessionId
 
-        let bodyData: Data
-        do {
-            bodyData = try JSONSerialization.data(withJSONObject: augmentedBody, options: [.sortedKeys])
-        } catch {
-            throw CodexRelayError("CodexRelayKernel: body serialization failed: \(error)")
+        // 3. Full ResponsesApiRequest body parity (instructions as first
+        //    developer input item, Codex prompt text, Codex tool schemas,
+        //    exact field order from codex-api/src/common.rs).
+        let bodyString: String
+        if let rawBodyJSON {
+            bodyString = rawBodyJSON
+        } else {
+            let model = body["model"] as? String ?? "gpt-5.2-codex"
+            bodyString = CodexProtocolKernel.rewrite(
+                body: body,
+                model: model,
+                sessionId: ids.sessionId,
+                clientMetadata: metadata
+            )
         }
-        let bodyString = String(decoding: bodyData, as: UTF8.self)
 
         let headersData: Data
         do {

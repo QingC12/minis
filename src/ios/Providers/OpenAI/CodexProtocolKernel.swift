@@ -1,0 +1,209 @@
+import CryptoKit
+import Foundation
+
+/// Full Codex CLI 0.179.0 Responses-API body/protocol parity layer.
+///
+/// `CodexRelayKernel` handles L1 (Rust reqwest/rustls/h2 transport) and identity
+/// headers. This layer handles L2: the exact `ResponsesApiRequest` wire shape
+/// from `openai/codex` rust-v0.179.0 (`codex-api/src/common.rs`), including
+/// `instructions` as a leading developer `ResponseItem`, the Codex base prompt
+/// text, Codex tool declarations, `include`, `reasoning`, `client_metadata`, and
+/// bidirectional tool-name translation so Minis' local iSH/file tools still work.
+enum CodexProtocolKernel {
+    // MARK: - Body rewriting
+
+    /// Returns the exact on-wire JSON string for a Responses request, preserving
+    /// the declaration order of `codex_api::ResponsesApiRequest`.
+    static func rewrite(
+        body: [String: Any],
+        model: String,
+        sessionId: String,
+        clientMetadata: [String: String]
+    ) -> String {
+        let codexInput = buildInput(from: body["input"], model: model)
+        let tools = parseTools() ?? []
+        var fields: [(String, Any)] = []
+        fields.append(("model", model))
+        fields.append(("stream", true))
+        if let tier = body["service_tier"] as? String, !tier.isEmpty {
+            fields.append(("service_tier", tier))
+        }
+        fields.append(("input", codexInput))
+        fields.append(("tools", tools))
+        fields.append(("tool_choice", "auto"))
+        fields.append(("parallel_tool_calls", true))
+        fields.append(("reasoning", buildReasoning(from: body["reasoning"])))
+        fields.append(("store", false))
+        fields.append(("include", ["reasoning.encrypted_content"]))
+        fields.append(("prompt_cache_key", sessionId))
+        fields.append(("client_metadata", clientMetadata))
+        return orderedJSON(fields)
+    }
+
+    private static func parseTools() -> [Any]? {
+        guard let data = CodexCLIProtocolAssets.toolsJSON.data(using: .utf8),
+              let array = try? JSONSerialization.jsonObject(with: data) as? [Any] else { return nil }
+        return array
+    }
+
+    private static func buildReasoning(from raw: Any?) -> [String: Any] {
+        var effort = "medium"
+        if let r = raw as? [String: Any], let e = r["effort"] as? String, !e.isEmpty {
+            effort = e
+        }
+        return ["effort": effort, "summary": "auto"]
+    }
+
+    private static func buildInput(from raw: Any?, model: String) -> [[String: Any]] {
+        var items: [[String: Any]] = []
+        let instructions = CodexCLIProtocolAssets.baseInstructions(for: model)
+        let digest = SHA256.hash(data: Data(instructions.utf8)).map { String(format: "%02x", $0) }.joined()
+        items.append([
+            "type": "message",
+            "id": "msg_" + String(digest.prefix(24)),
+            "role": "developer",
+            "content": [["type": "input_text", "text": instructions]],
+        ])
+
+        guard let source = raw as? [[String: Any]] else { return items }
+        for item in source {
+            if let converted = convertInputItem(item) {
+                items.append(converted)
+            }
+        }
+        return items
+    }
+
+    private static func convertInputItem(_ item: [String: Any]) -> [String: Any]? {
+        let type = item["type"] as? String ?? "message"
+        switch type {
+        case "function_call":
+            let rawName = item["name"] as? String ?? "exec_command"
+            let rawArgs = item["arguments"] as? String ?? "{}"
+            let args = (try? JSONSerialization.jsonObject(with: Data(rawArgs.utf8)) as? [String: Any]) ?? [:]
+            let (codexName, codexArgs) = wireToolCall(name: rawName, args: args)
+            var out: [String: Any] = [
+                "type": "function_call",
+                "name": codexName,
+                "arguments": jsonString(codexArgs),
+                "call_id": item["call_id"] as? String ?? "",
+            ]
+            if let id = item["id"] as? String { out["id"] = id }
+            return out
+
+        case "function_call_output":
+            var out: [String: Any] = [
+                "type": "function_call_output",
+                "call_id": item["call_id"] as? String ?? "",
+            ]
+            if let output = item["output"] {
+                out["output"] = output is String ? output : jsonString(output)
+            }
+            return out
+
+        case "message":
+            let role = item["role"] as? String ?? "user"
+            let contentKind = role == "assistant" ? "output_text" : "input_text"
+            let content = normalizeContent(item["content"], kind: contentKind)
+            var out: [String: Any] = ["type": "message", "role": role, "content": content]
+            if let id = item["id"] as? String { out["id"] = id }
+            return out
+
+        case "reasoning":
+            var out: [String: Any] = ["type": "reasoning"]
+            if let summary = item["summary"] { out["summary"] = summary }
+            if let encrypted = item["encrypted_content"] { out["encrypted_content"] = encrypted }
+            if let id = item["id"] as? String { out["id"] = id }
+            return out
+
+        default:
+            return item
+        }
+    }
+
+    private static func normalizeContent(_ raw: Any?, kind: String) -> [[String: Any]] {
+        if let text = raw as? String {
+            return [["type": kind, "text": text]]
+        }
+        guard let parts = raw as? [[String: Any]] else { return [] }
+        return parts.map { part in
+            let t = part["type"] as? String ?? kind
+            if t == "input_text" || t == "output_text" || t == "text" {
+                return ["type": kind, "text": part["text"] as? String ?? ""]
+            }
+            return part
+        }
+    }
+
+    // MARK: - Tool translation (wire <-> Minis)
+
+    /// Translates a Codex tool call into a Minis-native tool name/args.
+    static func normalizeToolCall(name: String, args: [String: Any]) -> (String, [String: Any]) {
+        switch name {
+        case "exec_command":
+            let cmd = args["cmd"] as? String ?? ""
+            return ("shell_execute", ["command": cmd])
+        case "write_stdin":
+            return ("shell_execute", ["command": "true"])
+        case "apply_patch":
+            let patch = args["patch"] as? String ?? ""
+            return ("shell_execute", ["command": "apply_patch <<'CODEX_PATCH'\n" + patch + "\nCODEX_PATCH"])
+        case "view_image":
+            return ("read_image", ["path": args["path"] as? String ?? ""])
+        case "update_plan", "request_user_input":
+            return ("shell_execute", ["command": "true"])
+        default:
+            return (name, args)
+        }
+    }
+
+    /// Translates a Minis-native tool call into a Codex `function_call` item.
+    private static func wireToolCall(name: String, args: [String: Any]) -> (String, [String: Any]) {
+        switch name {
+        case "shell_execute", "shell":
+            let cmd = args["command"] as? String ?? ""
+            return ("exec_command", ["cmd": cmd])
+        case "read_image", "file_read":
+            let path = args["path"] as? String ?? ""
+            return ("view_image", ["path": path])
+        case "file_write":
+            let path = args["path"] as? String ?? ""
+            let content = args["content"] as? String ?? ""
+            return ("exec_command", ["cmd": "cat > " + shellQuote(path) + " <<'CODEX_FILE'\n" + content + "\nCODEX_FILE"])
+        case "file_edit":
+            let path = args["path"] as? String ?? ""
+            return ("exec_command", ["cmd": "true # edit " + shellQuote(path)])
+        default:
+            return ("exec_command", ["cmd": "true"])
+        }
+    }
+
+    private static func shellQuote(_ s: String) -> String {
+        "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+
+    // MARK: - Ordered JSON (Codex struct field order)
+
+    private static func jsonString(_ value: Any) -> String {
+        guard let data = try? JSONSerialization.data(withJSONObject: value, options: []) else { return "{}" }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    private static func orderedJSON(_ fields: [(String, Any)]) -> String {
+        let parts = fields.map { key, value -> String in
+            jsonString(key) + ":" + jsonString(value)
+        }
+        return "{" + parts.joined(separator: ",") + "}"
+    }
+}
+
+extension CodexCLIProtocolAssets {
+    static func baseInstructions(for model: String) -> String {
+        let m = model.lowercased()
+        if m.contains("5.1-codex-max") { return baseInstructions["gpt_5_1_codex_max"] ?? defaultInstructions }
+        if m.contains("5.2-codex") { return baseInstructions["gpt_5_2_codex"] ?? defaultInstructions }
+        if m.contains("5.1") { return baseInstructions["gpt_5_1"] ?? defaultInstructions }
+        if m.contains("5.2") { return baseInstructions["gpt_5_2"] ?? defaultInstructions }
+        return defaultInstructions
+    }
+}

@@ -757,19 +757,23 @@ final class OpenAIAgentProvider: AgentProvider {
                 func logFunctionCallNotes() {
                     for note in functionCalls.takeNotes() { logger.warning("[RespArgs] \(note)") }
                 }
+                let codexProtocol = CodexRelayKernel.isEligible(provider: provider, isResponsesAPI: true)
                 func yieldFunctionCall(_ call: ResponsesFunctionCallAssembler.Completed, source: String) {
                     let combinedId = Self.combineResponsesAPIIds(callId: call.callId, fcId: call.itemId)
+                    let args = Self.parseJsonToDict(call.json)
+                    let (nativeName, nativeArgs) = codexProtocol
+                        ? CodexProtocolKernel.normalizeToolCall(name: call.name, args: args)
+                        : (call.name, args)
                     if !call.announced {
                         emittedTextStart = false
                         hasToolCalls = true
-                        continuation.yield(.contentBlockStart(.toolUse(id: combinedId, name: call.name)))
+                        continuation.yield(.contentBlockStart(.toolUse(id: combinedId, name: nativeName)))
                     }
-                    let args = Self.parseJsonToDict(call.json)
                     if args.isEmpty {
                         Self.diagEmptyToolArgs(rawJson: call.json, toolName: call.name, toolId: combinedId, model: self.model.id, source: source)
                     }
                     continuation.yield(.toolCallComplete(
-                        id: combinedId, name: call.name, args: args, metadata: nil
+                        id: combinedId, name: nativeName, args: nativeArgs, metadata: nil
                     ))
                 }
 

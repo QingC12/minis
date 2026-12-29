@@ -56,6 +56,15 @@ jobs:
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
 
+      - name: Syntax-check Codex protocol Swift sources
+        run: |
+          swiftc -parse \
+            src/ios/Providers/OpenAI/CodexCLIProtocolAssets.swift \
+            src/ios/Providers/OpenAI/CodexProtocolKernel.swift \
+            src/ios/Providers/OpenAI/CodexRelayKernel.swift \
+            src/ios/Providers/OpenAI/OpenAIProvider.swift \
+            src/ios/Providers/OpenAI/OpenAIAgentProvider.swift
+
       - name: Free disk space
         run: |
           sudo rm -rf /Library/Developer/CoreSimulator/Caches/* || true
