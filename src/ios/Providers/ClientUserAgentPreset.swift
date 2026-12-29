@@ -68,7 +68,7 @@ enum ClientUserAgentPreset {
     /// version is the one this repo already pins for its own Codex path
     /// (`OpenAIProvider.codexClientVersion`), which keeps the two from
     /// disagreeing about what "current" means.
-    static let codexClientVersion = "0.179.0"
+    static let codexClientVersion = "0.180.0"
 
     private static func codex(_ id: String, _ displayName: String, _ suffix: String, _ note: String) -> Preset {
         Preset(

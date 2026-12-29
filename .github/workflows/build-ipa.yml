@@ -13,26 +13,115 @@ on:
           - macos-26-intel
           - macos-15
           - macos-26
+  workflow_call:
+    inputs:
+      runner_label:
+        description: 'macOS runner label for this lane'
+        required: true
+        type: string
+      race_lane:
+        description: 'Lane name when called by build-race.yml (empty = standalone)'
+        required: false
+        default: ''
+        type: string
+      race_other:
+        description: 'Opposite lane name to cancel once this lane is running'
+        required: false
+        default: ''
+        type: string
 
 # [T-ci-runner-probe] No push trigger on purpose: every build is dispatched by
 # .work/push_build.sh, which first probes the macOS runner pools and then picks
 # the label whose job was acquired first. A push-triggered run would queue on
 # the hardcoded default label and get cancelled after 15 minutes when that pool
 # is congested (and it would cancel the running build through concurrency).
+# [T-ci-race] In dual-race mode each lane needs its own concurrency group,
+# otherwise the two calls of this reusable workflow would cancel each other.
 concurrency:
-  group: ipa-${{ github.ref }}
+  group: ${{ inputs.race_lane && format('ipa-race-{0}-{1}', github.run_id, inputs.race_lane) || format('ipa-{0}', github.ref) }}
   cancel-in-progress: true
 
 jobs:
   build:
+    name: Build ${{ inputs.race_lane || 'standalone' }}
     # [T-ci-runner] Label comes from the probe (dispatch input). Intel pools:
     # macos-15-intel, macos-26-intel. Apple silicon pools: macos-15, macos-26.
     # The Go tarball and ldid below are picked by `uname -m`, and the app is
     # cross-compiled for generic/platform=iOS (arm64 device), so the host arch
     # does not change the product. Do not drop the arch-aware steps.
-    runs-on: ${{ github.event.inputs.runner_label || 'macos-15-intel' }}
+    runs-on: ${{ inputs.runner_label || github.event.inputs.runner_label || 'macos-15-intel' }}
     timeout-minutes: 360
     steps:
+      # [T-ci-race] Cancel the opposite lane ONLY after this job has actually
+      # been acquired by a macOS runner (RUNNER_NAME non-empty, status
+      # in_progress). A queued job never cancels anything, and if the opposite
+      # lane was acquired earlier the earlier lane wins instead.
+      - name: Race - cancel the other lane once this one is running
+        if: ${{ inputs.race_lane != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RACE_LANE: ${{ inputs.race_lane }}
+          RACE_OTHER: ${{ inputs.race_other }}
+        run: |
+          python3 - <<'PY'
+          import datetime, json, os, sys, urllib.error, urllib.request
+          token = os.environ["GH_TOKEN"]
+          api = os.environ["GITHUB_API_URL"].rstrip("/")
+          run_id = os.environ["GITHUB_RUN_ID"]
+          repo = os.environ["GITHUB_REPOSITORY"]
+          lane = os.environ["RACE_LANE"]
+          other = os.environ["RACE_OTHER"]
+          runner = os.environ["RUNNER_NAME"]
+
+          def req(method, path, body=None):
+              data = json.dumps(body).encode() if body is not None else None
+              r = urllib.request.Request(api + path, data=data, method=method, headers={
+                  "Authorization": "Bearer " + token,
+                  "Accept": "application/vnd.github+json",
+                  "X-GitHub-Api-Version": "2022-11-28",
+                  "Content-Type": "application/json",
+              })
+              try:
+                  with urllib.request.urlopen(r, timeout=20) as resp:
+                      raw = resp.read().decode()
+                      return resp.status, (json.loads(raw) if raw.strip() else {})
+              except urllib.error.HTTPError as e:
+                  return e.code, {"message": e.read().decode()[:300]}
+
+          def ts(s):
+              return datetime.datetime.strptime(s, "%Y-%m-%dT%H:%M:%SZ") if s else datetime.datetime.min
+
+          code, d = req("GET", "/repos/%s/actions/runs/%s/jobs?filter=all&per_page=100" % (repo, run_id))
+          jobs = d.get("jobs", []) if isinstance(d, dict) else []
+          print("race: GET jobs HTTP %s, lane=%s other=%s runner=%s" % (code, lane, other, runner), flush=True)
+          for j in jobs:
+              print("race:   %-40s %-12s runner=%-20s started=%s" % (
+                  j.get("name"), j.get("status"), j.get("runner_name"), j.get("started_at")), flush=True)
+          mine = [j for j in jobs if j.get("status") == "in_progress"
+                  and j.get("runner_name") == runner
+                  and (j.get("name") or "").endswith(" / Build " + lane)]
+          if not mine:
+              print("race: cannot confirm my job is running on macOS; no cancellation", flush=True)
+              sys.exit(0)
+          my_start = ts(mine[0].get("started_at"))
+          other_called = [j for j in jobs if (j.get("name") or "").endswith(" / Build " + other)]
+          if any(j.get("status") == "in_progress" and j.get("runner_name")
+                 and ts(j.get("started_at")) < my_start for j in other_called):
+              print("race: other lane was acquired earlier; yielding", flush=True)
+              sys.exit(0)
+          other_caller = [j for j in jobs if (j.get("name") or "") == "Build (" + other + ")"]
+          targets = other_caller or other_called
+          if not targets:
+              print("race: other lane job not found", flush=True)
+              sys.exit(0)
+          for t in targets:
+              c, res = req("POST", "/repos/%s/actions/jobs/%s/cancel" % (repo, t["id"]))
+              print("race: cancel %s (id=%s status=%s) -> HTTP %s %s" % (
+                  t.get("name"), t["id"], t.get("status"), c, res), flush=True)
+              if c in (200, 202, 204):
+                  break
+          PY
+
       - name: Checkout
         uses: actions/checkout@v4
         with:

@@ -98,13 +98,16 @@ final class OpenAIProvider: LLMProvider {
     // the official Codex app and CLIProxyAPI list gpt-6.1-sol while our discovery
     // does not. The working hypothesis is that /backend-api/codex/models filters
     // its catalog by `client_version`; that is NOT verified against a live account.
-    // [T-codex-client-0179] 0.159.0 → 0.179.0. Relays that whitelist the Codex
-    // client now reject builds older than the current CLI release, so the
-    // discovery, inference and preset identities move together.
+    // [T-codex-client-0179] 0.159.0 → 0.179.0 → 0.180.0. Relays that whitelist
+    // the Codex client now reject builds older than the current CLI release, so
+    // the discovery, inference and preset identities move together.
+    // [T-codex-client-0180] 0.180.0 is the latest stable openai/codex release
+    // (rust-v0.180.0, 2026-12-23); wire request schema is unchanged from
+    // 0.179.0, while the identity version satisfies relays' min_version gate.
     // One constant on purpose: discovery (OpenAIModelsAPI), inference (Version
     // header + User-Agent below) and QuotaStore must present the same version, or
     // the catalog would offer models the inference fingerprint cannot use.
-    static let codexClientVersion = "0.179.0"
+    static let codexClientVersion = "0.180.0"
 
     /// [T-codex-fast-mode] UserDefaults key for the Codex Fast Mode toggle.
     /// Read at request-build time (not cached at init) so flipping the "..."

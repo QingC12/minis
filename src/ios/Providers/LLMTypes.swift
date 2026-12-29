@@ -366,7 +366,7 @@ struct LLMModel: Equatable, Hashable, Identifiable, Sendable, Codable {
     /// PR #6207 "register GPT-6.1 Sol and client capabilities": context
     /// 272000, max output 128000, thinking levels low…max,
     /// `minimal_client_version` 0.155.0 in that PR; `OpenAIProvider
-    /// .codexClientVersion` is now 0.179.0 (see [T-codex-client-0179]).
+    /// .codexClientVersion` is now 0.180.0 (see [T-codex-client-0180]).
     ///
     /// - `supportsReasoning: true` is explicit for the same reason as Astra: a
     ///   new id is not in models-dev-api.json, so without it every level would

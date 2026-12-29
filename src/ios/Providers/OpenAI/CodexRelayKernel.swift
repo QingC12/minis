@@ -75,14 +75,14 @@ enum CodexRelayKernel {
             providerInstanceId: providerInstanceId
         )
 
-        // 1. Codex CLI 0.179.0 identity headers. Authorization / User-Agent /
+        // 1. Codex CLI 0.180.0 identity headers. Authorization / User-Agent /
         //    Accept / Content-Type keep the values already built by OpenAIProvider.
         var headers = request.allHTTPHeaderFields ?? [:]
         headers["Version"] = OpenAIProvider.codexClientVersion
         headers["Openai-Beta"] = "responses=experimental"
         headers["Originator"] = CodexCLIProtocolAssets.originator
         headers["Chatgpt-Account-Id"] = ids.accountId
-        // codex-rs 0.179 session/thread headers (session-id == prompt_cache_key).
+        // codex-rs 0.180 session/thread headers (session-id == prompt_cache_key).
         headers["session-id"] = ids.sessionId
         headers["thread-id"] = ids.threadId
         headers["x-client-request-id"] = ids.threadId
@@ -94,7 +94,7 @@ enum CodexRelayKernel {
         headers["Session_id"] = ids.sessionId
         headers["Conversation_id"] = ids.sessionId
 
-        // 2. codex-rs 0.179 client_metadata keys (core/src/responses_metadata.rs):
+        // 2. codex-rs 0.180 client_metadata keys (core/src/responses_metadata.rs):
         //    x-codex-installation-id, originator, session_id, thread_id,
         //    x-codex-window-id, turn_id. Also bind prompt_cache_key to the
         //    session UUID: Minis' default cache key is "minis-<hex>", which both

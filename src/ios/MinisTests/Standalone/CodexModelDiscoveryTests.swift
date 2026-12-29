@@ -357,9 +357,9 @@ if api.isEmpty {
     // `minimal_client_version` — 0.153.0 for gpt-6-astra, 0.155.0 for
     // gpt-6-sol / gpt-6-luna [T-gpt6-sol-luna]. The field is a floor, so the
     // highest requirement wins.
-    // [T-codex-client-0179] 0.179.0 — current Codex CLI release, required by
-    // relays that whitelist the client build.
-    check("client version is 0.179.0", provider.contains("static let codexClientVersion = \"0.179.0\""))
+    // [T-codex-client-0180] 0.180.0 — latest stable Codex CLI release, required
+    // by relays that whitelist the client build.
+    check("client version is 0.180.0", provider.contains("static let codexClientVersion = \"0.180.0\""))
 
     // [4c] drift guards — the tier ladder's SHAPE, not just its helpers.
     check("tier 1 returns the UNION, not the raw discovered list",

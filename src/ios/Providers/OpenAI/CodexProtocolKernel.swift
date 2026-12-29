@@ -1,11 +1,11 @@
 import CryptoKit
 import Foundation
 
-/// Full Codex CLI 0.179.0 Responses-API body/protocol parity layer.
+/// Full Codex CLI 0.180.0 Responses-API body/protocol parity layer.
 ///
 /// `CodexRelayKernel` handles L1 (Rust reqwest/rustls/h2 transport) and identity
 /// headers. This layer handles L2: the exact `ResponsesApiRequest` wire shape
-/// from `openai/codex` rust-v0.179.0 (`codex-api/src/common.rs`), including
+/// from `openai/codex` rust-v0.180.0 (`codex-api/src/common.rs`), including
 /// `instructions` as a leading developer `ResponseItem`, the Codex base prompt
 /// text, Codex tool declarations, `include`, `reasoning`, `client_metadata`, and
 /// bidirectional tool-name translation so Minis' local iSH/file tools still work.

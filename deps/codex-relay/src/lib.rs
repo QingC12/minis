@@ -1,7 +1,7 @@
 //! codex-relay-core: Codex CLI transport kernel for Minis.
 //!
 //! Sends Responses API requests through the same client stack family as
-//! codex-rs 0.179.0 (reqwest 0.12 -> hyper/h2 -> rustls 0.23 with the aws-lc-rs
+//! codex-rs 0.180.0 (reqwest 0.12 -> hyper/h2 -> rustls 0.23 with the aws-lc-rs
 //! crypto provider), so TLS ClientHello / ALPN and HTTP/2 settings come from the
 //! Rust stack rather than NSURLSession.
 //!
@@ -548,7 +548,7 @@ mod tests {
 
     #[test]
     fn header_parsing_drops_non_strings() {
-        let v = parse_headers(r#"{"User-Agent":"codex_cli_rs/0.179.0","n":1}"#);
-        assert_eq!(v, vec![("User-Agent".to_owned(), "codex_cli_rs/0.179.0".to_owned())]);
+        let v = parse_headers(r#"{"User-Agent":"codex_cli_rs/0.180.0","n":1}"#);
+        assert_eq!(v, vec![("User-Agent".to_owned(), "codex_cli_rs/0.180.0".to_owned())]);
     }
 }

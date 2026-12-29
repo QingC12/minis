@@ -34,7 +34,7 @@ func json(_ obj: Any) -> String {
 
 enum LLMError: Error { case providerError(message: String), invalidAPIKey(detail: String), networkError, rateLimited }
 
-let codexClientVersion = "0.179.0"
+let codexClientVersion = "0.180.0"
 let codexImageFallbackTopLevel = "gpt-5.5"
 let codexImageMaxTopLevelAttempts = 3
 
@@ -148,7 +148,7 @@ do {
     checkEq("Chatgpt-Account-Id", h["Chatgpt-Account-Id"], "acc")
     checkEq("OpenAI-Beta", h["OpenAI-Beta"], "responses=experimental")
     checkEq("Originator", h["Originator"], "codex_cli_rs")
-    checkEq("Codex-style UA", h["User-Agent"], "codex_cli_rs/0.179.0 (iOS; arm64)")
+    checkEq("Codex-style UA", h["User-Agent"], "codex_cli_rs/0.180.0 (iOS; arm64)")
     checkEq("Accept JSON (sync reply, not SSE)", h["Accept"], "application/json")
     checkEq("request id", h["x-codex-imagegen-request-id"], "r1")
     checkEq("turn id", h["x-codex-image-turn-id"], "t1")
