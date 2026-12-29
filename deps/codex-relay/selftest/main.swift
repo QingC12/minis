@@ -202,11 +202,17 @@ for mode in [CodexProtocolKernel.ParityMode.full, .compat] {
           let outItems = outRoot["input"] as? [[String: Any]] else {
         fail("function_call_output mode \(mode.rawValue) invalid JSON")
     }
-    guard let fc = outItems.first(where: { ($0["type"] as? String) == "function_call" }),
-          fc["name"] as? String == "exec_command",
-          let fcArgs = fc["arguments"] as? String,
-          fcArgs.contains("/workspace/") == true else {
-        fail("function_call wire translation failed")
+    let fcList = outItems.filter { ($0["type"] as? String) == "function_call" }
+    print("DIAG mode=\(mode.rawValue) function_call=\(fcList.first ?? [:])")
+    guard let fc = fcList.first else { fail("function_call missing in mode \(mode.rawValue)") }
+    guard fc["name"] as? String == "exec_command" else {
+        fail("function_call name wrong: \(String(describing: fc["name"]))")
+    }
+    guard let fcArgs = fc["arguments"] as? String else {
+        fail("function_call arguments not a string: \(String(describing: fc["arguments"]))")
+    }
+    guard fcArgs.contains("/workspace") else {
+        fail("function_call arguments not sanitized: \(fcArgs)")
     }
     guard let fco = outItems.first(where: { ($0["type"] as? String) == "function_call_output" }),
           let fcoStr = fco["output"] as? String,
