@@ -864,11 +864,10 @@ final class OpenAIProvider: LLMProvider {
     /// Non-agent Responses streaming over the Rust Codex transport kernel.
     /// Mirrors `streamMessage`'s line parser so callers see identical chunks.
     private func relayStreamMessage(request: URLRequest) async throws -> AsyncThrowingStream<LLMStreamChunk, Error> {
-        let relay: CodexRelayResponse
+        var relay: CodexRelayResponse?
         var lastStatus = 0
         var lastBody = ""
         var lastResponse: URLResponse?
-        var found = false
         for mode in CodexProtocolKernel.ParityMode.allCases {
             let candidate = try await CodexRelayKernel.stream(
                 request: request,
@@ -880,7 +879,6 @@ final class OpenAIProvider: LLMProvider {
             lastResponse = candidate.urlResponse
             if (200..<300).contains(candidate.status) {
                 relay = candidate
-                found = true
                 break
             }
             var body = ""
@@ -893,7 +891,7 @@ final class OpenAIProvider: LLMProvider {
             if candidate.status == 400 && mode != .native { continue }
             throw mapHTTPError(statusCode: candidate.status, body: body, response: candidate.urlResponse)
         }
-        guard found else {
+        guard let relay else {
             throw mapHTTPError(statusCode: lastStatus, body: lastBody, response: lastResponse)
         }
         return AsyncThrowingStream { continuation in
