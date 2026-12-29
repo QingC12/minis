@@ -176,7 +176,7 @@ jobs:
             codex-relay-${{ runner.os }}-
 
       - name: Build codex relay kernel
-        run: ./deps/build_codex_relay.sh
+        run: bash ./deps/build_codex_relay.sh
 
       - name: Restore Xcode build cache
         uses: actions/cache@v4
