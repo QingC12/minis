@@ -55,7 +55,8 @@ enum CodexRelayKernel {
         body explicitBody: [String: Any]? = nil,
         providerInstanceId: String?,
         rawBodyJSON: String? = nil,
-        turnState: String? = nil
+        turnState: String? = nil,
+        mode: CodexProtocolKernel.ParityMode = .full
     ) async throws -> CodexRelayResponse {
         guard let url = request.url else {
             throw CodexRelayError("CodexRelayKernel: missing URL")
@@ -88,23 +89,27 @@ enum CodexRelayKernel {
         headers["thread-id"] = ids.threadId
         headers["x-client-request-id"] = ids.threadId
         headers["x-codex-window-id"] = ids.windowId
-        headers["x-codex-exclude"] = CodexCLIProtocolAssets.excludeHeader
-        headers["x-codex-exclude-stream-fields"] = CodexCLIProtocolAssets.excludeStreamFields
-        headers["x-codex-beta-features"] = CodexCLIProtocolAssets.betaFeaturesHeader
         // Sticky-routing token replayed from the previous /responses response
         // (codex-rs/core/src/client.rs:3272, codex-api/src/sse/responses.rs:77).
         let stickyState = turnState ?? CodexRelayTurnState.value(
             providerInstanceId: providerInstanceId,
             sessionId: ids.sessionId
         )
-        if let stickyState, !stickyState.isEmpty {
-            headers["x-codex-turn-state"] = stickyState
+        if mode == .full {
+            headers["x-codex-exclude"] = CodexCLIProtocolAssets.excludeHeader
+            headers["x-codex-exclude-stream-fields"] = CodexCLIProtocolAssets.excludeStreamFields
+            headers["x-codex-beta-features"] = CodexCLIProtocolAssets.betaFeaturesHeader
+            if let stickyState, !stickyState.isEmpty {
+                headers["x-codex-turn-state"] = stickyState
+            }
         }
         // `x-codex-routing-hint` is first-party ChatGPT backend only
         // (codex-rs/core/src/client.rs:1723); third-party relays do not receive it.
         // Legacy CamelCase variants kept for relays/whitelists that read them.
-        headers["Session_id"] = ids.sessionId
-        headers["Conversation_id"] = ids.sessionId
+        if mode != .native {
+            headers["Session_id"] = ids.sessionId
+            headers["Conversation_id"] = ids.sessionId
+        }
 
         // 2. codex-rs 0.180 client_metadata keys (core/src/responses_metadata.rs):
         //    x-codex-installation-id, originator, session_id, thread_id,
@@ -145,7 +150,8 @@ enum CodexRelayKernel {
                 body: body,
                 model: model,
                 sessionId: ids.sessionId,
-                clientMetadata: metadata
+                clientMetadata: metadata,
+                mode: mode
             )
         }
 

@@ -151,3 +151,26 @@ guard CodexTextSanitizer.inboundText("file://workspace/a.png") == "minis://works
 }
 
 print("Codex JSON self-test OK: \(expectedOrder.count) ordered fields, \(json.count) bytes, zero Minis markers")
+
+// Progressive 400-fallback parity tiers must also emit valid JSON with zero
+// Minis markers (the rewrite loop in OpenAIProvider.streamRaw relies on them).
+for mode in [CodexProtocolKernel.ParityMode.compat, .native] {
+    var modeBody = body
+    modeBody["instructions"] = "Minis manual /var/minis/docs/ minis://workspace/a.txt"
+    modeBody["tools"] = [["type": "function", "name": "minis_local_tool", "description": "Minis tool"]]
+    let rendered = CodexProtocolKernel.rewrite(
+        body: modeBody,
+        model: "gpt-5.2-codex",
+        sessionId: sessionId,
+        clientMetadata: metadata,
+        mode: mode
+    )
+    guard let modeData = rendered.data(using: .utf8),
+          (try? JSONSerialization.jsonObject(with: modeData) as? [String: Any]) != nil else {
+        fail("parity mode \(mode.rawValue) produced invalid JSON")
+    }
+    guard rendered.lowercased().contains("minis") == false else {
+        fail("parity mode \(mode.rawValue) leaked Minis marker")
+    }
+}
+print("Codex parity fallback modes OK: compat + native")

@@ -864,19 +864,37 @@ final class OpenAIProvider: LLMProvider {
     /// Non-agent Responses streaming over the Rust Codex transport kernel.
     /// Mirrors `streamMessage`'s line parser so callers see identical chunks.
     private func relayStreamMessage(request: URLRequest) async throws -> AsyncThrowingStream<LLMStreamChunk, Error> {
-        let relay = try await CodexRelayKernel.stream(
-            request: request,
-            body: nil,
-            providerInstanceId: providerInstanceId
-        )
-        if !(200..<300).contains(relay.status) {
+        let relay: CodexRelayResponse
+        var lastStatus = 0
+        var lastBody = ""
+        var lastResponse: URLResponse?
+        var found = false
+        for mode in CodexProtocolKernel.ParityMode.allCases {
+            let candidate = try await CodexRelayKernel.stream(
+                request: request,
+                body: nil,
+                providerInstanceId: providerInstanceId,
+                mode: mode
+            )
+            lastStatus = candidate.status
+            lastResponse = candidate.urlResponse
+            if (200..<300).contains(candidate.status) {
+                relay = candidate
+                found = true
+                break
+            }
             var body = ""
             do {
-                for try await line in relay.lines { body += line + "\n" }
+                for try await line in candidate.lines { body += line + "\n" }
             } catch {
                 if body.isEmpty { body = error.localizedDescription }
             }
-            throw mapHTTPError(statusCode: relay.status, body: body, response: relay.urlResponse)
+            lastBody = body
+            if candidate.status == 400 && mode != .native { continue }
+            throw mapHTTPError(statusCode: candidate.status, body: body, response: candidate.urlResponse)
+        }
+        guard found else {
+            throw mapHTTPError(statusCode: lastStatus, body: lastBody, response: lastResponse)
         }
         return AsyncThrowingStream { continuation in
             let pump = Task {
@@ -1214,21 +1232,34 @@ final class OpenAIProvider: LLMProvider {
         // Completions, plain Responses without the Codex preset) continues below
         // on URLSession unchanged.
         if CodexRelayKernel.isEligible(provider: self, isResponsesAPI: isResponsesAPI) {
-            let relay = try await CodexRelayKernel.stream(
-                request: request,
-                body: body,
-                providerInstanceId: providerInstanceId
-            )
-            if !(200..<300).contains(relay.status) {
+            // [FIX-1.34-codex-400] Some relays accept the Codex UA/identity but
+            // reject full Codex 0.180.0 headers or body fields with HTTP 400.
+            // Retry only on 400 (never on 401/403/429) through progressively
+            // more compatible Codex-identity shapes; all tiers keep the Codex
+            // UA and sanitize outbound text so Minis never appears on the wire.
+            for mode in CodexProtocolKernel.ParityMode.allCases {
+                let relay = try await CodexRelayKernel.stream(
+                    request: request,
+                    body: body,
+                    providerInstanceId: providerInstanceId,
+                    mode: mode
+                )
+                if (200..<300).contains(relay.status) {
+                    return (relay.lines, relay.status)
+                }
                 var errorBody = ""
                 do {
                     for try await line in relay.lines { errorBody += line + "\n" }
                 } catch {
                     if errorBody.isEmpty { errorBody = error.localizedDescription }
                 }
+                if relay.status == 400 && mode != .native {
+                    logger.warning("Codex relay HTTP 400 on parity mode \(mode.rawValue); retrying compatible shape")
+                    continue
+                }
                 throw mapHTTPError(statusCode: relay.status, body: errorBody, response: relay.urlResponse)
             }
-            return (relay.lines, relay.status)
+            throw CodexRelayError("CodexRelayKernel: exhausted parity modes")
         }
 
         // [T-sse-idle-timeout] A provider whose response idle timeout is set

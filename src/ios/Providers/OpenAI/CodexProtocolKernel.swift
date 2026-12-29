@@ -10,18 +10,46 @@ import Foundation
 /// text, Codex tool declarations, `include`, `reasoning`, `client_metadata`, and
 /// bidirectional tool-name translation so Minis' local iSH/file tools still work.
 enum CodexProtocolKernel {
+    /// Progressive parity tiers used when a relay rejects the full Codex 0.180.0
+    /// request with HTTP 400. Every tier keeps Codex CLI identity headers/UA and
+    /// sanitizes all outbound text, so no Minis marker ever reaches the wire.
+    enum ParityMode: Int, CaseIterable {
+        case full = 0       // Exact Codex 0.180.0 ResponsesApiRequest + headers
+        case compat = 1     // Codex identity, stripped exclusive headers/metadata/custom tools
+        case native = 2     // Codex identity, 1.28-compatible Responses body (sanitized)
+    }
+
     // MARK: - Body rewriting
 
     /// Returns the exact on-wire JSON string for a Responses request, preserving
-    /// the declaration order of `codex_api::ResponsesApiRequest`.
+    /// the declaration order of `codex_api::ResponsesApiRequest` in `.full` mode.
     static func rewrite(
         body: [String: Any],
         model: String,
         sessionId: String,
-        clientMetadata: [String: String]
+        clientMetadata: [String: String],
+        mode: ParityMode = .full
     ) -> String {
-        let codexInput = buildInput(from: body["input"], model: model)
-        let tools = parseTools() ?? []
+        let nativeInstructions = mode == .native
+            ? CodexTextSanitizer.outboundText(body["instructions"] as? String ?? "")
+            : nil
+        let codexInput = buildInput(
+            from: body["input"],
+            model: model,
+            mode: mode,
+            nativeInstructions: nativeInstructions
+        )
+        let rawTools: [Any] = mode == .native
+            ? ((CodexTextSanitizer.outbound(body["tools"]) as? [Any]) ?? [])
+            : (parseTools() ?? [])
+        let tools: [Any] = mode == .compat
+            ? rawTools.filter { item in
+                guard let dict = item as? [String: Any] else { return true }
+                // Some Responses relays reject the Codex freeform `custom` tool
+                // (apply_patch lark grammar); keep standard function tools.
+                return dict["type"] as? String != "custom"
+            }
+            : rawTools
         var fields: [(String, Any)] = []
         fields.append(("model", model))
         fields.append(("stream", true))
@@ -30,26 +58,38 @@ enum CodexProtocolKernel {
         }
         fields.append(("input", codexInput))
         fields.append(("tools", tools))
-        fields.append(("tool_choice", "auto"))
-        fields.append(("parallel_tool_calls", true))
-        fields.append(("reasoning", buildReasoning(from: body["reasoning"])))
+        if mode == .full {
+            fields.append(("tool_choice", "auto"))
+            fields.append(("parallel_tool_calls", true))
+        }
+        fields.append(("reasoning", buildReasoning(from: body["reasoning"], mode: mode)))
         fields.append(("store", false))
+        if mode == .native, let maxTokens = body["max_output_tokens"] {
+            fields.append(("max_output_tokens", maxTokens))
+        }
         // Codex 0.180.0 emits these optional fields only when negotiated
         // (first-party concurrent reasoning summaries / explicit cache TTL /
         // verbosity or output schema). Forward them when present, otherwise
         // match the default third-party request shape exactly.
-        if let streamOptions = CodexTextSanitizer.outbound(body["stream_options"]) {
+        if mode == .full,
+           let streamOptions = CodexTextSanitizer.outbound(body["stream_options"]) {
             fields.append(("stream_options", streamOptions))
         }
-        fields.append(("include", ["reasoning.encrypted_content"]))
+        if mode != .compat {
+            fields.append(("include", ["reasoning.encrypted_content"]))
+        }
         fields.append(("prompt_cache_key", sessionId))
-        if let cacheOptions = CodexTextSanitizer.outbound(body["prompt_cache_options"]) {
+        if mode == .full,
+           let cacheOptions = CodexTextSanitizer.outbound(body["prompt_cache_options"]) {
             fields.append(("prompt_cache_options", cacheOptions))
         }
-        if let text = CodexTextSanitizer.outbound(body["text"]) {
+        if mode == .full,
+           let text = CodexTextSanitizer.outbound(body["text"]) {
             fields.append(("text", text))
         }
-        fields.append(("client_metadata", clientMetadata))
+        if mode == .full {
+            fields.append(("client_metadata", clientMetadata))
+        }
         // `access_programs` and `request_country` are first-party ChatGPT
         // backend fields (Codex client.rs:2375, 2389); third-party relays
         // never receive them from the official CLI either.
@@ -62,17 +102,24 @@ enum CodexProtocolKernel {
         return array
     }
 
-    private static func buildReasoning(from raw: Any?) -> [String: Any] {
+    private static func buildReasoning(from raw: Any?, mode: ParityMode) -> [String: Any] {
         var effort = "medium"
         if let r = raw as? [String: Any], let e = r["effort"] as? String, !e.isEmpty {
             effort = e
         }
-        return ["effort": effort, "summary": "auto"]
+        // Some relays reject `summary: "auto"` on models without reasoning
+        // summaries; `.compat` narrows to the universally accepted effort key.
+        return mode == .compat ? ["effort": effort] : ["effort": effort, "summary": "auto"]
     }
 
-    private static func buildInput(from raw: Any?, model: String) -> [[String: Any]] {
+    private static func buildInput(
+        from raw: Any?,
+        model: String,
+        mode: ParityMode,
+        nativeInstructions: String?
+    ) -> [[String: Any]] {
         var items: [[String: Any]] = []
-        let instructions = CodexCLIProtocolAssets.baseInstructions(for: model)
+        let instructions = nativeInstructions ?? CodexCLIProtocolAssets.baseInstructions(for: model)
         let digest = SHA256.hash(data: Data(instructions.utf8)).map { String(format: "%02x", $0) }.joined()
         items.append([
             "type": "message",
