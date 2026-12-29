@@ -1,0 +1,137 @@
+name: Auto-sync Codex CLI parity
+
+# [T-codex-autosync] Watches openai/codex stable releases. When a newer stable
+# tag appears, it fetches just the tagged codex-rs protocol assets, regenerates
+# CodexCLIProtocolAssets.swift, bumps the pinned version / marketing version,
+# commits to main, and dispatches the dual-race macOS IPA build. No manual edits
+# are required; a release with wire-schema drift is flagged in the summary.
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      force_version:
+        description: 'Optional exact stable version to sync, e.g. 0.181.0'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: codex-auto-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Resolve latest stable openai/codex release
+        id: resolve
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FORCE_VERSION: ${{ inputs.force_version }}
+        run: |
+          set -euo pipefail
+          if [ -n "$FORCE_VERSION" ]; then
+            VERSION="${FORCE_VERSION#rust-v}"
+            TAG="rust-v${VERSION}"
+          else
+            JSON=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              https://api.github.com/repos/openai/codex/releases/latest)
+            PRERELEASE=$(python3 -c 'import json,sys; print(str(json.load(sys.stdin).get("prerelease", True)).lower())' <<<"$JSON")
+            if [ "$PRERELEASE" != "false" ]; then
+              echo "latest release is a prerelease; staying on last stable"
+              echo "changed=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            TAG=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"])' <<<"$JSON")
+            VERSION="${TAG#rust-v}"
+          fi
+          echo "tag=$TAG version=$VERSION"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          CURRENT=$(python3 - <<'PY'
+          import re
+          s = open("src/ios/Providers/OpenAI/OpenAIProvider.swift", encoding="utf-8").read()
+          print(re.search(r'static let codexClientVersion = "([0-9]+\.[0-9]+\.[0-9]+)"', s).group(1))
+          PY
+          )
+          echo "current=$CURRENT"
+          echo "current=$CURRENT" >> "$GITHUB_OUTPUT"
+          if python3 -c 'import sys; a=tuple(map(int,sys.argv[1].split("."))); b=tuple(map(int,sys.argv[2].split("."))); sys.exit(0 if a>b else 1)' "$VERSION" "$CURRENT"; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "version $VERSION is not newer than pinned $CURRENT"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Fetch tagged codex-rs sources and sync
+        if: steps.resolve.outputs.changed == 'true'
+        id: sync
+        env:
+          TAG: ${{ steps.resolve.outputs.tag }}
+          VERSION: ${{ steps.resolve.outputs.version }}
+        run: |
+          set -euo pipefail
+          SRC="$RUNNER_TEMP/codex-src"
+          rm -rf "$SRC"
+          git clone --depth 1 --branch "$TAG" --filter=blob:none --sparse \
+            https://github.com/openai/codex.git "$SRC"
+          git -C "$SRC" sparse-checkout set \
+            codex-rs/core codex-rs/prompts codex-rs/codex-api/src codex-rs/http-client \
+            codex-rs/protocol codex-rs/tools
+          python3 deps/codex-relay/sync_codex_version.py \
+            --codex-rs "$SRC/codex-rs" --version "$VERSION" --repo "$PWD" \
+            --report "$RUNNER_TEMP/codex-sync-report.json"
+          cat "$RUNNER_TEMP/codex-sync-report.json" >> "$GITHUB_STEP_SUMMARY"
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "no file changes after sync" >> "$GITHUB_OUTPUT"
+            echo "pushed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "chore(codex): auto-sync Codex CLI $VERSION (from ${{ steps.resolve.outputs.current }})"
+          for attempt in 1 2 3; do
+            if git pull --rebase origin main && git push origin main; then
+              echo "pushed=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "push failed after 3 attempts" >&2
+          echo "pushed=false" >> "$GITHUB_OUTPUT"
+          exit 1
+
+      - name: Dispatch dual-race IPA build
+        if: steps.sync.outputs.pushed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.resolve.outputs.version }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          TAG="auto-${VERSION}-$(date -u +%Y%m%dT%H%M%SZ)"
+          for LABEL in macos-15-intel macos-26-intel; do
+            curl -fsSL -X POST \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -H "Content-Type: application/json" \
+              "https://api.github.com/repos/$REPO/actions/workflows/build-ipa.yml/dispatches" \
+              -d "{\"ref\":\"main\",\"inputs\":{\"runner_label\":\"$LABEL\",\"race_tag\":\"$TAG\"}}"
+            echo "dispatched $LABEL with race_tag=$TAG"
+          done
+          echo "### Auto-synced Codex CLI $VERSION and dispatched dual-race build ($TAG)" >> "$GITHUB_STEP_SUMMARY"
