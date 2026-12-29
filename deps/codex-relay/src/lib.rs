@@ -27,6 +27,8 @@ use std::panic::AssertUnwindSafe;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, Once, OnceLock};
 use std::time::{Duration, Instant};
 
+mod trust_anchors;
+
 use futures_util::{FutureExt, StreamExt};
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use tokio::task::AbortHandle;
@@ -194,15 +196,46 @@ fn http_client(rt: &tokio::runtime::Runtime) -> Result<&'static reqwest::Client,
     // Match codex-rs/http-client/src/client_builder.rs HTTP/2 keep-alive and
     // rustls transport defaults so the h2 connection behaviour aligns with the
     // official CLI (prior-knowledge is only for h2c and is not used on HTTPS).
-    let client = reqwest::Client::builder()
+    // System roots stay enabled; the official Let's Encrypt ISRG X1/YR roots
+    // are appended so iOS trust stores without YR still verify LE chains.
+    let mut builder = reqwest::Client::builder()
         .use_rustls_tls()
         .http2_keep_alive_interval(Duration::from_secs(30))
         .http2_keep_alive_timeout(Duration::from_secs(10))
-        .connect_timeout(Duration::from_secs(30))
+        .connect_timeout(Duration::from_secs(30));
+    match reqwest::Certificate::from_pem_bundle(
+        trust_anchors::LETS_ENCRYPT_ANCHORS_PEM.as_bytes(),
+    ) {
+        Ok(anchors) => {
+            for cert in anchors {
+                builder = builder.add_root_certificate(cert);
+            }
+        }
+        Err(err) => {
+            // Never abort client creation on an embedded-anchor parse error:
+            // system roots still work, and Swift falls back to URLSession.
+            eprintln!("codex-relay: embedded trust anchor parse failed: {err}");
+        }
+    }
+    let client = builder
         .build()
-        .map_err(|e| format!("client build failed: {e}"))?;
+        .map_err(|e| format!("client build failed: {}", error_chain(&e)))?;
     let _ = CLIENT.set(client);
     Ok(CLIENT.get().expect("client just set"))
+}
+
+/// Formats the full `std::error::Error` source chain so iOS logs show the
+/// underlying TLS/DNS/h2 cause (e.g. `UnknownIssuer`, `connection reset`)
+/// instead of only reqwest's one-line `error sending request for url`.
+fn error_chain(err: &(dyn std::error::Error + 'static)) -> String {
+    let mut out = err.to_string();
+    let mut current = err.source();
+    while let Some(source) = current {
+        out.push_str(" | caused by: ");
+        out.push_str(&source.to_string());
+        current = source.source();
+    }
+    out
 }
 
 fn cstr_to_string(ptr: *const c_char) -> Option<String> {
@@ -281,7 +314,7 @@ async fn run(url: String, headers: Vec<(String, String)>, body: String, shared: 
     {
         Ok(r) => r,
         Err(err) => {
-            shared.fail(format!("transport error: {err}"));
+            shared.fail(format!("transport error: {}", error_chain(&err)));
             return;
         }
     };
@@ -311,7 +344,7 @@ async fn run(url: String, headers: Vec<(String, String)>, body: String, shared: 
                 }
             }
             Some(Err(err)) => {
-                shared.fail(format!("stream error: {err}"));
+                shared.fail(format!("stream error: {}", error_chain(&err)));
                 return;
             }
             None => break,
