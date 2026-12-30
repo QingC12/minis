@@ -1308,7 +1308,12 @@ extension AIChatViewModel {
         switch name {
         case "shell_execute":
             if let val = extractPartialStringValue("command", from: json) {
-                return ("\(val)", desc)
+                // Codex parity embeds Minis' `tool_title` as a leading
+                // `# tool_title:` shell comment inside `cmd`. Surface it as the
+                // Chinese summary bubble and hide the comment from the preview.
+                let embeddedTitle = CodexProtocolKernel.extractToolTitle(fromCommand: val)
+                let cleanCommand = CodexProtocolKernel.stripToolTitle(fromCommand: val)
+                return (cleanCommand, desc ?? embeddedTitle)
             }
         case "file_read":
             if let val = extractPartialStringValue("path", from: json) {

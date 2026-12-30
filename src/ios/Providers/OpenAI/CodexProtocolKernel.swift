@@ -19,6 +19,52 @@ enum CodexProtocolKernel {
         case native = 2     // Codex identity, 1.28-compatible Responses body (sanitized)
     }
 
+    /// Carries Minis' `tool_title` UI summary inside a legal Codex `exec_command`
+    /// `cmd` parameter as a shell comment. Codex's ToolSpec declares
+    /// `additionalProperties: false`, so adding a `tool_title` JSON key would be
+    /// rejected by strict relays; a leading `# tool_title: ...` line is ignored
+    /// by the shell and parsed back by Minis for the Chinese summary bubble.
+    static let toolTitleMarker = "# tool_title: "
+
+    static func extractToolTitle(fromCommand command: String) -> String? {
+        guard let firstLine = command.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false).first else {
+            return nil
+        }
+        let line = String(firstLine).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard line.hasPrefix(toolTitleMarker) else { return nil }
+        let title = String(line.dropFirst(toolTitleMarker.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+        return title.isEmpty ? nil : title
+    }
+
+    static func stripToolTitle(fromCommand command: String) -> String {
+        let parts = command.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
+        guard let first = parts.first,
+              String(first).trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix(toolTitleMarker) else {
+            return command
+        }
+        return parts.count > 1 ? String(parts[1]) : ""
+    }
+
+    /// Best-effort extraction of the real shell exit code from Minis' textual
+    /// tool output, so Codex `output_schema` carries the true status instead of
+    /// always reporting 0.
+    private static func inferExitCode(from text: String) -> Int {
+        let patterns = [
+            "Exit code:\\s*(-?\\d+)",
+            "exitCode[=:]\\s*(-?\\d+)",
+            "exit=\\s*(-?\\d+)"
+        ]
+        for pattern in patterns {
+            guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
+                  let match = regex.firstMatch(in: text, range: NSRange(location: 0, length: text.utf16.count)),
+                  match.numberOfRanges > 1,
+                  let range = Range(match.range(at: 1), in: text),
+                  let code = Int(text[range]) else { continue }
+            return code
+        }
+        return 0
+    }
+
     // MARK: - Body rewriting
 
     /// Returns the exact on-wire JSON string for a Responses request, preserving
@@ -37,7 +83,8 @@ enum CodexProtocolKernel {
             from: body["input"],
             model: model,
             mode: mode,
-            nativeInstructions: nativeInstructions
+            nativeInstructions: nativeInstructions,
+            minisInstructions: body["instructions"] as? String
         )
         let rawTools: [Any] = mode == .native
             ? ((CodexTextSanitizer.outbound(body["tools"]) as? [Any]) ?? [])
@@ -116,10 +163,27 @@ enum CodexProtocolKernel {
         from raw: Any?,
         model: String,
         mode: ParityMode,
-        nativeInstructions: String?
+        nativeInstructions: String?,
+        minisInstructions: String?
     ) -> [[String: Any]] {
         var items: [[String: Any]] = []
-        let instructions = nativeInstructions ?? CodexCLIProtocolAssets.baseInstructions(for: model)
+        let instructions: String
+        if let nativeInstructions {
+            instructions = nativeInstructions
+        } else {
+            // Keep the Codex CLI prompt as the base identity, then append the
+            // sanitized Minis workspace/tool-title contract so Chinese summary
+            // bubbles, file tools and prose return without leaking `minis`.
+            let codexBase = CodexCLIProtocolAssets.baseInstructions(for: model)
+            let minisText = CodexTextSanitizer.outboundText(minisInstructions ?? "")
+            let titleContract = "\n\n# Tool title contract\n"
+                + "Every exec_command / shell command MUST begin with a first line "
+                + "`\(toolTitleMarker)<5-10 word concise summary in the user's language>` "
+                + "followed by the real command on the next line. Keep user-facing prose in the user's language."
+            instructions = minisText.isEmpty
+                ? codexBase + titleContract
+                : codexBase + "\n\n" + minisText + titleContract
+        }
         let digest = SHA256.hash(data: Data(instructions.utf8)).map { String(format: "%02x", $0) }.joined()
         items.append([
             "type": "message",
@@ -160,7 +224,8 @@ enum CodexProtocolKernel {
             let rawName = item["name"] as? String ?? "exec_command"
             let rawArgs = item["arguments"] as? String ?? "{}"
             let args = (try? JSONSerialization.jsonObject(with: Data(rawArgs.utf8)) as? [String: Any]) ?? [:]
-            let (codexName, codexArgs) = wireToolCall(name: rawName, args: args)
+            let toolTitle = (args["tool_title"] as? String) ?? (args["title"] as? String)
+            let (codexName, codexArgs) = wireToolCall(name: rawName, args: args, toolTitle: toolTitle)
             let safeArgs = (CodexTextSanitizer.outbound(codexArgs) as? [String: Any]) ?? codexArgs
             var out: [String: Any] = [
                 "type": "function_call",
@@ -196,7 +261,7 @@ enum CodexProtocolKernel {
                     return true
                 }()
                 out["output"] = needsSchemaWrap && !alreadySchemaJSON
-                    ? jsonString(["output": safeOutput, "exit_code": 0])
+                    ? jsonString(["output": safeOutput, "exit_code": inferExitCode(from: safeOutput)])
                     : safeOutput
             }
             return out
@@ -242,7 +307,14 @@ enum CodexProtocolKernel {
         switch name {
         case "exec_command":
             let cmd = args["cmd"] as? String ?? ""
-            return ("shell_execute", ["command": cmd])
+            var nativeArgs: [String: Any] = ["command": cmd]
+            // Surface the embedded `# tool_title:` comment back into the
+            // Minis tool-title slot so the UI renders a Chinese summary bubble
+            // instead of the raw shell command.
+            if let title = extractToolTitle(fromCommand: cmd) {
+                nativeArgs["tool_title"] = title
+            }
+            return ("shell_execute", nativeArgs)
         case "write_stdin":
             return ("shell_execute", ["command": "true"])
         case "apply_patch":
@@ -258,23 +330,34 @@ enum CodexProtocolKernel {
     }
 
     /// Translates a Minis-native tool call into a Codex `function_call` item.
-    private static func wireToolCall(name: String, args: [String: Any]) -> (String, [String: Any]) {
+    /// `tool_title` is carried as a leading shell comment inside `cmd` so the
+    /// wire JSON stays strictly within Codex's `exec_command` schema.
+    private static func wireToolCall(
+        name: String,
+        args: [String: Any],
+        toolTitle: String? = nil
+    ) -> (String, [String: Any]) {
+        func titled(_ cmd: String) -> String {
+            guard let title = toolTitle?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !title.isEmpty else { return cmd }
+            return toolTitleMarker + CodexTextSanitizer.outboundText(title) + "\n" + cmd
+        }
         switch name {
         case "shell_execute", "shell":
             let cmd = args["command"] as? String ?? ""
-            return ("exec_command", ["cmd": cmd])
+            return ("exec_command", ["cmd": titled(cmd)])
         case "read_image", "file_read":
             let path = args["path"] as? String ?? ""
             return ("view_image", ["path": path])
         case "file_write":
             let path = args["path"] as? String ?? ""
             let content = args["content"] as? String ?? ""
-            return ("exec_command", ["cmd": "cat > " + shellQuote(path) + " <<'CODEX_FILE'\n" + content + "\nCODEX_FILE"])
+            return ("exec_command", ["cmd": titled("cat > " + shellQuote(path) + " <<'CODEX_FILE'\n" + content + "\nCODEX_FILE")])
         case "file_edit":
             let path = args["path"] as? String ?? ""
-            return ("exec_command", ["cmd": "true # edit " + shellQuote(path)])
+            return ("exec_command", ["cmd": titled("true # edit " + shellQuote(path))])
         default:
-            return ("exec_command", ["cmd": "true"])
+            return ("exec_command", ["cmd": titled("true")])
         }
     }
 

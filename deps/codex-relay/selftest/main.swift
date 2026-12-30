@@ -226,3 +226,49 @@ for mode in [CodexProtocolKernel.ParityMode.full, .compat] {
     }
 }
 print("Codex function_call_output schema wrap OK: full + compat")
+
+// Minis UI semantics carried inside a strict Codex `exec_command` cmd:
+// `# tool_title:` comment -> Chinese summary bubble + exact path restoration.
+let sampleTitle = "定位快滑预热时机"
+let sampleCmd = "ls -la /var/minis/workspace/a.txt"
+guard CodexProtocolKernel.extractToolTitle(
+    fromCommand: CodexProtocolKernel.toolTitleMarker + sampleTitle + "\n" + sampleCmd
+) == sampleTitle else { fail("tool_title extraction failed") }
+guard CodexProtocolKernel.stripToolTitle(
+    fromCommand: CodexProtocolKernel.toolTitleMarker + sampleTitle + "\n" + sampleCmd
+) == sampleCmd else { fail("tool_title stripping failed") }
+
+var uiBody = body
+uiBody["instructions"] = "Minis manual /var/minis/docs/ minis://workspace/a.png minis-scheduled create"
+uiBody["input"] = [
+    ["type": "message", "role": "user", "content": [["type": "input_text", "text": "check workspace"]]],
+    ["type": "function_call", "name": "shell_execute",
+     "arguments": "{\"tool_title\":\"\(sampleTitle)\",\"command\":\"ls -la /var/minis/workspace/a.txt\"}",
+     "call_id": "call_ui_1"],
+]
+let uiWire = CodexProtocolKernel.rewrite(
+    body: uiBody,
+    model: "gpt-6.3-astra",
+    sessionId: sessionId,
+    clientMetadata: metadata,
+    mode: .full
+)
+guard uiWire.lowercased().contains("minis") == false else {
+    fail("Minis instructions/tool_title leaked into wire body")
+}
+guard uiWire.contains(CodexProtocolKernel.toolTitleMarker + sampleTitle) else {
+    fail("tool_title embedded command missing from wire body")
+}
+guard uiWire.contains("cat >") == false, uiWire.contains("client_metadata") else {
+    fail("Codex body shell changed")
+}
+let (nativeName, nativeArgs) = CodexProtocolKernel.normalizeToolCall(
+    name: "exec_command",
+    args: ["cmd": CodexProtocolKernel.toolTitleMarker + sampleTitle + "\nls -la /workspace/workspace/a.txt"]
+)
+guard nativeName == "shell_execute",
+      nativeArgs["tool_title"] as? String == sampleTitle,
+      (nativeArgs["command"] as? String)?.contains("/workspace/workspace/a.txt") == true else {
+    fail("normalizeToolCall did not restore tool_title/path")
+}
+print("Codex Minis-UI parity OK: tool_title comment + sanitized instructions + path restore")
