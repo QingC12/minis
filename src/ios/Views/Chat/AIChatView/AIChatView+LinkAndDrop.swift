@@ -149,7 +149,26 @@ extension AIChatView {
         return img
     }
 
+    /// True only when this chat's active provider uses the Codex CLI UA
+    /// preset, i.e. the session whose outbound text was sanitized by
+    /// CodexTextSanitizer. Non-Codex sessions keep their original tap URLs.
+    private var isCodexGatedSession: Bool {
+        guard let entry = vm.resolveCurrentEntry(),
+              let instance = ProviderConfigStore.shared.instance(for: entry.providerInstanceId),
+              (instance.customUserAgent ?? "").hasPrefix("codex_cli_rs/") else { return false }
+        return true
+    }
+
+    private func codexNormalizedTapURL(_ url: URL) -> URL {
+        guard isCodexGatedSession else { return url }
+        return CodexRelayKernel.minisURLForSanitizedLink(url) ?? url
+    }
+
     func handleMinisURLTap(_ url: URL) -> OpenURLAction.Result {
+        handleMinisURLTapRaw(codexNormalizedTapURL(url))
+    }
+
+    private func handleMinisURLTapRaw(_ url: URL) -> OpenURLAction.Result {
         if let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" {
             withAnimation { safariURL = url }
             return .handled
