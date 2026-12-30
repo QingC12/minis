@@ -55,28 +55,7 @@ enum CodexRelayKernel {
     /// `file://workspace/...` or `/workspace/...`. Only the five Minis scopes
     /// are accepted; unrelated URLs are returned unchanged.
     static func minisURLForSanitizedLink(_ url: URL) -> URL? {
-        let scopes = ["workspace", "attachments", "shared", "skills", "memory"]
-        let scheme = url.scheme?.lowercased()
-        var path = url.path
-        if scheme == "file" {
-            if let host = url.host, scopes.contains(host) {
-                let rest = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-                return rest.isEmpty ? URL(string: "minis://" + host) : URL(string: "minis://" + host + "/" + rest)
-            }
-        } else if scheme != nil {
-            return nil
-        }
-        for scope in scopes {
-            let prefix = "/" + scope + "/"
-            if path.hasPrefix(prefix) {
-                let rest = String(path.dropFirst(prefix.count))
-                return URL(string: "minis://" + scope + "/" + rest)
-            }
-            if path == "/" + scope || path == scope {
-                return URL(string: "minis://" + scope)
-            }
-        }
-        return nil
+        CodexMinisLinkMapper.minisURL(url)
     }
 
     /// Sends `request` through the Rust kernel. If `body` is nil, the JSON body

@@ -106,8 +106,20 @@ final class ImageAttachment: NSTextAttachment {
                    let fixed = encodeRawMinisURL(src) {
                     return fixed.absoluteString
                 }
+                // Sanitized Codex-side image src (`file://workspace/...`,
+                // `sandbox:/mnt/data/workspace/...`) maps back to `minis://`
+                // so inline images still render. Arbitrary file:// URLs are
+                // untouched.
+                if let url = URL(string: src), let mapped = CodexMinisLinkMapper.minisURL(url) {
+                    return mapped.absoluteString
+                }
                 return src
             }
+        }
+        // Bare sanitized `/workspace/...` (or `workspace/...`) paths must map
+        // to `minis://workspace/...` rather than duplicating the scope.
+        if let url = URL(string: src), let mapped = CodexMinisLinkMapper.minisURL(url) {
+            return mapped.absoluteString
         }
         // Strip leading `./` and any leading slashes.
         var trimmed = src

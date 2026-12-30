@@ -204,8 +204,10 @@ jobs:
         run: |
           set -euo pipefail
           swiftc \
+            src/ios/Agent/Chat/MinisURLPathDecoding.swift \
             src/ios/Providers/OpenAI/CodexCLIProtocolAssets.swift \
             src/ios/Providers/OpenAI/CodexTextSanitizer.swift \
+            src/ios/Providers/OpenAI/CodexMinisLinkMapper.swift \
             src/ios/Providers/OpenAI/CodexProtocolKernel.swift \
             deps/codex-relay/selftest/main.swift \
             -o /tmp/codex_json_selftest

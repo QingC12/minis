@@ -149,19 +149,13 @@ extension AIChatView {
         return img
     }
 
-    /// True only when this chat's active provider uses the Codex CLI UA
-    /// preset, i.e. the session whose outbound text was sanitized by
-    /// CodexTextSanitizer. Non-Codex sessions keep their original tap URLs.
-    private var isCodexGatedSession: Bool {
-        guard let entry = vm.resolveCurrentEntry(),
-              let instance = ProviderConfigStore.shared.instance(for: entry.providerInstanceId),
-              (instance.customUserAgent ?? "").hasPrefix("codex_cli_rs/") else { return false }
-        return true
-    }
-
+    /// Shape-based normalization: a sanitized `file://workspace/...` (or
+    /// `/workspace/...`) link is mapped back to `minis://` regardless of which
+    /// provider is selected at tap time. Historical messages stay clickable
+    /// after switching models/channels or a provider fallback, and the
+    /// downstream `resolveMinisFileURL` still validates the file exists.
     private func codexNormalizedTapURL(_ url: URL) -> URL {
-        guard isCodexGatedSession else { return url }
-        return CodexRelayKernel.minisURLForSanitizedLink(url) ?? url
+        CodexMinisLinkMapper.minisURL(url) ?? url
     }
 
     func handleMinisURLTap(_ url: URL) -> OpenURLAction.Result {
@@ -173,7 +167,17 @@ extension AIChatView {
             withAnimation { safariURL = url }
             return .handled
         }
-        guard url.scheme == "minis" else { return .systemAction }
+        guard url.scheme == "minis" else {
+            // Sanitized link that could not be resolved to an existing file:
+            // surface the dismissible "File Not Found" alert instead of
+            // silently dropping the tap on `.systemAction`.
+            if CodexMinisLinkMapper.hasMinisScopeHint(url.absoluteString) {
+                let name = url.lastPathComponent.removingPercentEncoding ?? url.lastPathComponent
+                missingMinisFileName = name.isEmpty ? url.absoluteString : name
+                return .handled
+            }
+            return .systemAction
+        }
 
         // Terminal deep link: minis://open_terminal?init_command=...
         if url.host == "open_terminal" {

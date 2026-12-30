@@ -70,7 +70,11 @@ private enum MarkdownPrepRegex {
 // NSRegularExpressions on the streaming hot path. [T-md-cjk-emphasis-pairs]
 
 func prepareMarkdownForRender(_ markdown: String) -> String {
-    return strictifyStrikethrough(padInlineCode(fixEmphasisPairsForCJK(normalizeMarkdownListSyntax(insertBlankLineAfterTable(markdown)))))
+    // Codex-gated replies quote sanitized `file://workspace/...` paths; restore
+    // them to native `minis://` before cmark + link rendering so both live and
+    // historical assistant messages stay clickable regardless of provider state.
+    let restored = CodexMinisLinkMapper.normalizeMarkdownText(markdown)
+    return strictifyStrikethrough(padInlineCode(fixEmphasisPairsForCJK(normalizeMarkdownListSyntax(insertBlankLineAfterTable(restored)))))
 }
 
 // MARK: - CJK Emphasis Pair Fix  [T-md-cjk-emphasis-pairs]

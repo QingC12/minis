@@ -272,3 +272,57 @@ guard nativeName == "shell_execute",
     fail("normalizeToolCall did not restore tool_title/path")
 }
 print("Codex Minis-UI parity OK: tool_title comment + sanitized instructions + path restore")
+
+// Click-layer link restoration must be shape-based, provider-independent,
+// and cover file:// with/without host, duplicate scope, relative paths,
+// sandbox paths, and double-encoded CJK filenames.
+func expectLink(_ raw: String, _ expected: String) {
+    guard let url = URL(string: raw) else { fail("cannot parse link \(raw)") }
+    guard let mapped = CodexMinisLinkMapper.minisURL(url), mapped.absoluteString == expected else {
+        fail("link \(raw) mapped to \(CodexMinisLinkMapper.minisURL(url)?.absoluteString ?? "nil"), expected \(expected)")
+    }
+}
+expectLink("file://workspace/a.html", "minis://workspace/a.html")
+expectLink("file:///workspace/a.html", "minis://workspace/a.html")
+expectLink("file://workspace/workspace/a.html", "minis://workspace/a.html")
+expectLink("file:///workspace/workspace/a.html", "minis://workspace/a.html")
+expectLink("file://attachments/report.pdf", "minis://attachments/report.pdf")
+expectLink("file://shared/notes.md", "minis://shared/notes.md")
+expectLink("file://skills/howto.txt", "minis://skills/howto.txt")
+expectLink("file://memory/facts.json", "minis://memory/facts.json")
+expectLink("file://mounts/nas/readme.md", "minis://mounts/nas/readme.md")
+expectLink("/workspace/a.html", "minis://workspace/a.html")
+expectLink("/workspace/workspace/a.html", "minis://workspace/a.html")
+expectLink("workspace/a.html", "minis://workspace/a.html")
+expectLink("./workspace/a.html", "minis://workspace/a.html")
+expectLink("sandbox:/mnt/data/workspace/a.html", "minis://workspace/a.html")
+expectLink("sandbox:/workspace/a.html", "minis://workspace/a.html")
+expectLink("file://workspace/%E4%B8%AD%E6%96%87.html", "minis://workspace/%E4%B8%AD%E6%96%87.html")
+expectLink("file://workspace/%25E4%25B8%25AD%25E6%2596%2587.html", "minis://workspace/%25E4%25B8%25AD%25E6%2596%2587.html")
+guard CodexMinisLinkMapper.minisURL(URL(string: "https://example.com/workspace/a.html")!) == nil else {
+    fail("http link must not be remapped")
+}
+guard CodexMinisLinkMapper.minisURL(URL(string: "minis://workspace/a.html")!) == nil else {
+    fail("native minis link must not be remapped")
+}
+guard CodexMinisLinkMapper.minisURL(URL(string: "file:///var/mobile/other/a.txt")!) == nil else {
+    fail("unrelated file:// link must not be remapped")
+}
+
+let sampleMarkdown = """
+开奖结果：[查看报告](file://workspace/workspace/%E6%8A%A5%E5%91%8A.pdf) 与
+[图片](file://attachments/pic.png) 以及 (/workspace/workspace/a.html)
+"""
+let normalized = CodexMinisLinkMapper.normalizeMarkdownText(sampleMarkdown)
+guard normalized.contains("](minis://workspace/%E6%8A%A5%E5%91%8A.pdf)"),
+      normalized.contains("](minis://attachments/pic.png)"),
+      normalized.contains("(minis://workspace/a.html)"),
+      normalized.lowercased().contains("file://") == false else {
+    fail("markdown sanitized link normalization failed: \(normalized)")
+}
+guard CodexMinisLinkMapper.hasMinisScopeHint("file://workspace/a.html"),
+      CodexMinisLinkMapper.hasMinisScopeHint("/attachments/x.pdf"),
+      CodexMinisLinkMapper.hasMinisScopeHint("https://example.com/a.html") == false else {
+    fail("scope hint heuristic drift")
+}
+print("Codex Minis link mapper OK: 18 URL shapes + markdown normalization")
