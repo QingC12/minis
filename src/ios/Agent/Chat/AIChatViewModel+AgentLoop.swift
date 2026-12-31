@@ -1797,7 +1797,7 @@ extension AIChatViewModel {
             // [T-speed-decode-split] Separate pure decode from TTFT / prefill /
             // tool execution / 400 retries so the strip reports the real tok/s.
             sessionToolIterations += 1
-            if let firstDelta = result.firstTextDeltaAt, iterUsage.outputTokens > 0 {
+            if let firstDelta = streamResult.firstTextDeltaAt, iterUsage.outputTokens > 0 {
                 sessionTTFTTotal += max(0, firstDelta.timeIntervalSince(iterationStreamStart))
                 sessionTTFTSamples += 1
                 let decodeDuration = streamEnd.timeIntervalSince(firstDelta)
