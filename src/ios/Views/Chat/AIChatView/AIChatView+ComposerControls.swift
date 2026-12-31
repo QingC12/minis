@@ -66,8 +66,8 @@ extension AIChatView {
         let row = HStack(spacing: 12) {
             HStack(spacing: 8) {
                 attachmentMenuButton
-                // [T-composer-quick-actions] Direct one-tap compact/memory/
-                // thinking pills next to "+", using their native / menu icons.
+                // [T-composer-quick-actions] Direct one-tap compact / thinking
+                // pills next to "+"; memory stays in the "/" menu.
                 // Hidden while voice input uses the row for read-aloud controls.
                 if !voiceInputActive {
                     quickActionButtons
@@ -252,8 +252,8 @@ extension AIChatView {
         .accessibilityHint(Text("Toggles reading replies aloud", comment: "VoiceOver hint for the read-replies toggle"))
     }
 
-    /// [T-composer-quick-actions] One-tap compact / memory / thinking pills
-    /// using the same icons as the `/` command menu.
+    /// [T-composer-quick-actions] One-tap compact / thinking pills using the
+    /// same icons as their `/` command entries. Memory lives in the `/` menu.
     @ViewBuilder
     private var quickActionButtons: some View {
         let thinkingActive = vm.currentThinkingLevel.isEnabled && vm.currentModelSupportsReasoning
@@ -261,15 +261,17 @@ extension AIChatView {
             Image(systemName: "arrow.down.right.and.arrow.up.left")
                 .font(.system(size: 13, weight: .medium))
         }
-        quickActionPill(id: "memory", title: AppLocalized("Memory"), active: vm.memoryEnabled) {
-            Image(systemName: "brain.head.profile")
-                .font(.system(size: 13, weight: .medium))
-        }
         quickActionPill(id: "thinking", title: AppLocalized("Thinking"), active: thinkingActive) {
             Image("ThinkingIcon")
                 .resizable()
                 .frame(width: 14, height: 14)
         }
+    }
+
+    /// Fixed 70pt pill so the two labels are never squeezed into "..." on a
+    /// 390pt screen; on a 320pt screen they degrade to 30pt icon-only circles.
+    private var showQuickActionLabels: Bool {
+        inputBottomRowWidth <= 0 || inputBottomRowWidth >= 300
     }
 
     private func quickActionPill<Icon: View>(
@@ -282,13 +284,16 @@ extension AIChatView {
             HStack(spacing: 4) {
                 icon()
                     .foregroundStyle(active ? Color.accentColor : ChatColors.secondaryText)
-                Text(title)
-                    .font(.system(.caption, weight: .medium))
-                    .foregroundStyle(active ? Color.accentColor : ChatColors.secondaryText)
-                    .lineLimit(1)
+                if showQuickActionLabels {
+                    Text(title)
+                        .font(.system(.caption, weight: .medium))
+                        .foregroundStyle(active ? Color.accentColor : ChatColors.secondaryText)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .allowsTightening(true)
+                }
             }
-            .padding(.horizontal, 9)
-            .frame(height: 28)
+            .frame(width: showQuickActionLabels ? 70 : 30, height: 28)
             .background(active ? Color.accentColor.opacity(0.14) : ChatColors.inputIconBg)
             .clipShape(Capsule())
             .overlay(

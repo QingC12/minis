@@ -32,10 +32,11 @@ extension AIChatViewModel {
         }
     }
 
-    /// Built-in `/` menu entries. Compact / Memory / Thinking are now direct
-    /// one-tap pills next to "+" in the composer, so the `/` picker keeps only
-    /// Clear plus the dynamically appended Skills / MCP entries.
+    /// Built-in `/` menu entries. Compact / Thinking are direct one-tap pills
+    /// next to "+" in the composer; Memory lives here alongside Clear and the
+    /// dynamically appended Skills / MCP entries.
     static let availableSlashCommands: [SlashCommand] = [
+        SlashCommand(id: "memory", icon: "brain.head.profile", title: "Memory", subtitle: "Toggle memory for this session"),
         SlashCommand(id: "clear", icon: "trash", title: "Clear", subtitle: "Clear all messages in this session"),
     ]
 

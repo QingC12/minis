@@ -379,106 +379,148 @@ enum SessionLoadingDots {
 // END SessionLoadingDots
 
 // BEGIN TokenInfoStrip
-/// [T-token-info-strip] Live token figures shown between the floating tool bar
-/// and the composer. Appears only once the conversation has messages and has
-/// used tokens (`vm.tokenInfoSummary != nil`), so a new chat stays clean.
-/// Two looks, picked in Settings > Appearance:
-/// - `.toolbar`: the same rounded surface as `ToolStatusBar` (glass on iOS 26,
-///   system background + hairline + shadow below), full width like the bar.
-/// - `.capsule`: a compact capsule pill using the old footer capsule fill.
+/// [T-token-info-strip-modules] Live token figures shown between the floating
+/// tool bar and the composer. Appears only once the conversation has messages
+/// and has used tokens (`vm.tokenInfoSummary != nil`), so a new chat stays clean.
+///
+/// Reference-matched native module grid:
+/// - 44x44 leading icon tile with a context-fraction progress bar + hairline
+///   separator;
+/// - top row: context / uncompressed rounds / speed (1.55 : 0.7 : 1.1);
+/// - bottom row: four equal token counters (input / output / cache R / cache W).
+///
+/// All surfaces use iOS system semantic colors (`ChatColors`), so light and
+/// dark appearance adapt automatically. Each figure uses `minimumScaleFactor`
+/// + `allowsTightening` inside a fixed-height module so long values (k→M carry,
+/// 3290.0k / 1.05M) shrink to fit and are never truncated or hidden.
+/// Two looks, picked in Settings > Appearance: `.toolbar` (default) and
+/// `.progress` (adds a 2pt context progress line along the bottom).
 struct TokenInfoStrip: View {
     let summary: TokenInfoSummary
     var style: TokenInfoStripStyle = .toolbar
 
-    /// [T-token-info-strip-grid] Minimum label slot (three CJK glyphs at
-    /// footnote size): every value starts at the same x inside its cell, so the
-    /// columns line up vertically and a changing number never moves the label.
-    private let labelMinWidth: CGFloat = 36
-    private let columnSpacing: CGFloat = 8
+    private let outerCorner: CGFloat = 11
+    private let tileCorner: CGFloat = 9
+    private let moduleCorner: CGFloat = 7
+    private let tileSize: CGFloat = 44
+    private let rowGap: CGFloat = 3
+    private let columnGap: CGFloat = 4
+    private let moduleHeight: CGFloat = 24
 
     var body: some View {
-        Group {
-            switch style {
-            case .toolbar, .progress:
-                toolbarContent
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .frame(maxWidth: .infinity, minHeight: 32)
-                    .modifier(ToolStatusBarSurface())
-                    .overlay(alignment: .bottom) {
-                        if style == .progress {
-                            GeometryReader { geo in
-                                ZStack(alignment: .leading) {
-                                    Rectangle()
-                                        .fill(ChatColors.secondaryText.opacity(0.12))
-                                    Rectangle()
-                                        .fill(ChatColors.secondaryText.opacity(0.55))
-                                        .frame(width: geo.size.width * summary.contextFraction)
-                                }
-                            }
-                            .frame(height: 2)
-                            .padding(.horizontal, 12)
-                        }
+        HStack(spacing: 7) {
+            iconTile
+            Rectangle()
+                .fill(ChatColors.inputBorder)
+                .frame(width: 0.5, height: 30)
+            VStack(spacing: rowGap) {
+                GeometryReader { geo in
+                    let total = max(0, geo.size.width - self.columnGap * 2)
+                    HStack(spacing: self.columnGap) {
+                        moduleCell(label: self.summary.contextLabel, value: self.summary.contextValue)
+                            .frame(width: total * 1.55 / 3.35, height: self.moduleHeight)
+                        moduleCell(label: self.summary.roundsLabel, value: self.summary.roundsValue)
+                            .frame(width: total * 0.70 / 3.35, height: self.moduleHeight)
+                        moduleCell(label: self.summary.speedLabel, value: self.summary.speedValue)
+                            .frame(width: total * 1.10 / 3.35, height: self.moduleHeight)
                     }
-            }
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("tokenInfoStrip")
-    }
-
-    /// [T-token-info-strip-grid] Two fixed rows: context + uncompressed rounds
-    /// + speed on the first row, the four token counters on the second.
-    /// Equal-width flexible cells + monospaced digits + "—" placeholders keep
-    /// every column in place while numbers tick or carry over from k to M.
-    private var toolbarContent: some View {
-        HStack(alignment: .top, spacing: 5) {
-            Image(systemName: "chart.bar.fill")
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(ChatColors.secondaryText)
-                .padding(.top, 1.5)
-            // [T-token-strip-font] Semantic system text style so the strip
-            // follows the system font / Dynamic Type (PingFang for Chinese,
-            // SF for digits) at the same weight and colour as the tool bar.
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: columnSpacing) {
-                    fieldCell(summary.contextLabel, summary.contextValue)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    fieldCell(summary.roundsLabel, summary.roundsValue)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    fieldCell(summary.speedLabel, summary.speedValue)
-                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                HStack(spacing: columnSpacing) {
+                .frame(height: moduleHeight)
+                HStack(spacing: columnGap) {
                     ForEach(summary.counterFields) { field in
-                        fieldCell(field.label, field.value)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        moduleCell(label: field.label, value: field.value)
+                            .frame(maxWidth: .infinity, height: moduleHeight)
                     }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        .padding(2)
+        .frame(maxWidth: .infinity, minHeight: 55)
+        .background(
+            RoundedRectangle(cornerRadius: outerCorner, style: .continuous)
+                .fill(ChatColors.background)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: outerCorner, style: .continuous)
+                .stroke(ChatColors.inputBorder, lineWidth: 0.5)
+        )
+        .overlay(alignment: .bottom) {
+            if style == .progress {
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Rectangle()
+                            .fill(ChatColors.inputBorder.opacity(0.5))
+                        Rectangle()
+                            .fill(ChatColors.secondaryText)
+                            .frame(width: geo.size.width * summary.contextFraction)
+                    }
+                }
+                .frame(height: 2)
+                .padding(.horizontal, 3)
+            }
+        }
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("tokenInfoStrip")
     }
 
-    /// Label in a fixed-width slot + value with tabular digits. The value is
-    /// the only flexible text in the cell, so when a long figure overflows it
-    /// shrinks inside its own cell and no other column moves.
-    private func fieldCell(_ label: String, _ value: String) -> some View {
-        HStack(spacing: 4) {
-            Text(label)
-                .font(.system(.footnote, weight: .medium))
+    /// Leading 44x44 tile: system bar glyph + 2.5pt context fraction bar.
+    private var iconTile: some View {
+        VStack(spacing: 5) {
+            Image(systemName: "chart.bar.fill")
+                .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(ChatColors.secondaryText)
-                .lineLimit(1)
-                .frame(minWidth: labelMinWidth, alignment: .leading)
-                .layoutPriority(1)
-            Text(value)
-                .font(.system(.footnote, weight: .medium))
-                .monospacedDigit()
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(ChatColors.inputBorder)
+                    Capsule()
+                        .fill(Color.accentColor)
+                        .frame(width: max(2, geo.size.width * self.summary.contextFraction))
+                }
+            }
+            .frame(width: 20, height: 2.5)
+        }
+        .frame(width: tileSize, height: tileSize)
+        .background(
+            RoundedRectangle(cornerRadius: tileCorner, style: .continuous)
+                .fill(ChatColors.secondaryBg)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: tileCorner, style: .continuous)
+                .stroke(ChatColors.inputBorder, lineWidth: 0.5)
+        )
+    }
+
+    /// One self-contained module: fixed label + auto-shrinking tabular value.
+    private func moduleCell(label: String, value: String) -> some View {
+        VStack(spacing: 0) {
+            Text(label)
+                .font(.system(size: 9, weight: .medium))
                 .foregroundStyle(ChatColors.secondaryText)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
                 .allowsTightening(true)
+            Text(value)
+                .font(.system(size: 9, weight: .medium))
+                .monospacedDigit()
+                .foregroundStyle(ChatColors.primaryText)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .allowsTightening(true)
         }
+        .frame(maxWidth: .infinity, alignment: .center)
+        .padding(.horizontal, 1)
+        .padding(.vertical, 1)
+        .background(
+            RoundedRectangle(cornerRadius: moduleCorner, style: .continuous)
+                .fill(ChatColors.secondaryBg)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: moduleCorner, style: .continuous)
+                .stroke(ChatColors.inputBorder, lineWidth: 0.5)
+        )
     }
 }
 
