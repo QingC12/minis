@@ -32,11 +32,11 @@ extension AIChatViewModel {
         }
     }
 
+    /// Built-in `/` menu entries. Compact / Memory / Thinking are now direct
+    /// one-tap pills next to "+" in the composer, so the `/` picker keeps only
+    /// Clear plus the dynamically appended Skills / MCP entries.
     static let availableSlashCommands: [SlashCommand] = [
         SlashCommand(id: "clear", icon: "trash", title: "Clear", subtitle: "Clear all messages in this session"),
-        SlashCommand(id: "compact", icon: "arrow.down.right.and.arrow.up.left", title: "Compact", subtitle: "Compress conversation history into summary"),
-        SlashCommand(id: "memory", icon: "brain.head.profile", title: "Memory", subtitle: "Turn memory on or off for this chat"),
-        SlashCommand(id: "thinking", icon: "lightbulb", title: "Thinking", subtitle: "Toggle deep thinking mode on/off"),
     ]
 
     /// Show slash menu without replacing existing input text.

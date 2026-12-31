@@ -69,7 +69,10 @@ extension AIChatView {
                 // [T-composer-quick-actions] Direct one-tap compact/memory/
                 // thinking pills next to "+", using their native / menu icons.
                 // Hidden while voice input uses the row for read-aloud controls.
-                if !voiceInputActive { quickActionButtons }
+                if !voiceInputActive {
+                    quickActionButtons
+                    slashMenuButton
+                }
             }
             if vm.editingMessageIndex != nil { editExitButton }
             Spacer()
