@@ -1377,6 +1377,9 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
     var sessionTTFTTotal: TimeInterval = 0
     var sessionTTFTSamples: Int = 0
     var sessionToolIterations: Int = 0
+    /// [T-token-rounds] API request rounds in the current uncompressed
+    /// conversation. Incremented on dispatch, zeroed on compaction/new chat.
+    var sessionUncompressedRounds: Int = 0
     /// Cumulative cache read tokens across all API calls in this session.
     var sessionCacheReadTokens: Int = 0
     /// Cumulative cache write (creation) tokens across all API calls in this session.

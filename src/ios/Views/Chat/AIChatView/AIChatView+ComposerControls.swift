@@ -64,8 +64,13 @@ extension AIChatView {
     /// runtime demangle chokes on deep nested types otherwise.
     var inputBottomRow: AnyView {
         let row = HStack(spacing: 12) {
-            attachmentMenuButton
-            slashMenuButton
+            HStack(spacing: 8) {
+                attachmentMenuButton
+                // [T-composer-quick-actions] Direct one-tap compact/memory/
+                // thinking pills next to "+", using their native / menu icons.
+                // Hidden while voice input uses the row for read-aloud controls.
+                if !voiceInputActive { quickActionButtons }
+            }
             if vm.editingMessageIndex != nil { editExitButton }
             Spacer()
                 // [FIX-261030-14] VoiceOver-only "Message field" strip over the
@@ -242,6 +247,55 @@ extension AIChatView {
                : AppLocalized("Off", comment: "VoiceOver value for the read-replies toggle when disabled")
         ))
         .accessibilityHint(Text("Toggles reading replies aloud", comment: "VoiceOver hint for the read-replies toggle"))
+    }
+
+    /// [T-composer-quick-actions] One-tap compact / memory / thinking pills
+    /// using the same icons as the `/` command menu.
+    @ViewBuilder
+    private var quickActionButtons: some View {
+        let thinkingActive = vm.currentThinkingLevel.isEnabled && vm.currentModelSupportsReasoning
+        quickActionPill(id: "compact", title: AppLocalized("Compact"), active: false) {
+            Image(systemName: "arrow.down.right.and.arrow.up.left")
+                .font(.system(size: 13, weight: .medium))
+        }
+        quickActionPill(id: "memory", title: AppLocalized("Memory"), active: vm.memoryEnabled) {
+            Image(systemName: "brain.head.profile")
+                .font(.system(size: 13, weight: .medium))
+        }
+        quickActionPill(id: "thinking", title: AppLocalized("Thinking"), active: thinkingActive) {
+            Image("ThinkingIcon")
+                .resizable()
+                .frame(width: 14, height: 14)
+        }
+    }
+
+    private func quickActionPill<Icon: View>(
+        id: String,
+        title: String,
+        active: Bool,
+        @ViewBuilder icon: () -> Icon
+    ) -> some View {
+        Button { vm.executeQuickAction(id) } label: {
+            HStack(spacing: 4) {
+                icon()
+                    .foregroundStyle(active ? Color.accentColor : ChatColors.secondaryText)
+                Text(title)
+                    .font(.system(.caption, weight: .medium))
+                    .foregroundStyle(active ? Color.accentColor : ChatColors.secondaryText)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 9)
+            .frame(height: 28)
+            .background(active ? Color.accentColor.opacity(0.14) : ChatColors.inputIconBg)
+            .clipShape(Capsule())
+            .overlay(
+                Capsule().stroke(
+                    active ? Color.accentColor.opacity(0.4) : ChatColors.inputIconBorder,
+                    lineWidth: 0.5
+                )
+            )
+        }
+        .accessibilityLabel(Text(title))
     }
 
     /// `/` button that opens the slash command menu.

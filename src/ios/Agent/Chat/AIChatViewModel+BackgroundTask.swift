@@ -957,6 +957,7 @@ extension AIChatViewModel {
         sessionCacheWriteTokens = 0
         sessionStreamDuration = 0
         sessionStreamOutputTokens = 0
+        sessionUncompressedRounds = 0
         tokenInfoSummary = nil
         publishContextUsage()
 

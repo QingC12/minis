@@ -1508,6 +1508,9 @@ extension AIChatViewModel {
         // Log final state
         let keptUIMessages = messages.filter { !$0.isCompactedHistory && $0.role != .compactDivider && $0.role != .systemInfo }
         logger.info("[Compact] ━━━ COMPLETE ━━━")
+        // [T-token-rounds] Compaction resets the uncompressed round counter.
+        sessionUncompressedRounds = 0
+        publishTokenInfoSummary()
         logger.info("[Compact] Summary: \(summary.count) chars, \(historyCount) history entries compacted")
         logger.info("[Compact] UI: \(toCompactUI.count) messages compacted (grayed), \(keptUIMessages.count) active messages kept")
         logger.info("[Compact] History (Phase B): \(self.agentHistory.count) entries total (unchanged, summary synthesized via effectiveAgentHistory)")

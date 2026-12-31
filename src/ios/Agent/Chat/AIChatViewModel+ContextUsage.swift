@@ -100,9 +100,13 @@ extension AIChatViewModel {
             if tokenInfoSummary != nil { tokenInfoSummary = nil }
             return
         }
-        let speed = sessionDecodeTokensPerSecond > 0
-            ? sessionDecodeTokensPerSecond
-            : sessionOutputTokensPerSecond
+        // [T-token-info-strip] Display the whole-session average (same
+        // numerator/denominator scope: total output tokens / total streaming
+        // time including TTFT, prefill, tool turns and retries). The pure
+        // decode figure is kept only in diagnostics because its numerator
+        // (`usage.output_tokens`) includes reasoning/tool tokens while its
+        // denominator starts at the first text delta, which inflated the
+        // displayed speed to ~680 tok/s.
         let next = TokenInfoSummary(
             input: sessionInputTokens,
             output: sessionOutputTokens,
@@ -110,16 +114,17 @@ extension AIChatViewModel {
             cacheWrite: sessionCacheWriteTokens,
             contextUsed: used,
             contextWindow: window,
-            tokensPerSecond: speed
+            tokensPerSecond: sessionOutputTokensPerSecond,
+            rounds: sessionUncompressedRounds
         )
         if next != tokenInfoSummary { tokenInfoSummary = next }
         // [T-speed-decode-split] Lightweight diagnostic: decode speed vs
-        // whole-session average, TTFT and tool iterations.
+        // whole-session average, TTFT, tool iterations and rounds.
         if sessionDecodeOutputTokens > 0 {
             logger.info("[Speed] decode=\(String(format: "%.1f", sessionDecodeTokensPerSecond)) tok/s "
                 + "avg=\(String(format: "%.1f", sessionOutputTokensPerSecond)) tok/s "
                 + "ttft=\(String(format: "%.2f", sessionAverageTTFT))s "
-                + "iterations=\(sessionToolIterations)")
+                + "iterations=\(sessionToolIterations) rounds=\(sessionUncompressedRounds)")
         }
     }
 

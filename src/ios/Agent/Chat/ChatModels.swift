@@ -422,13 +422,14 @@ struct ContextTierCrossingTracker: Equatable {
 /// the token info strip and the composer usage line, so the two can never
 /// disagree on rounding.
 /// [T-token-info-strip] How the token info strip above the composer is drawn.
-/// Both styles are offered in Settings > Appearance; the strip shows live
-/// session totals and is hidden in a new chat until tokens have been used.
+/// Both styles share the same rounded surface as the tool status bar and are
+/// offered in Settings > Appearance; the strip shows live session totals plus
+/// the uncompressed conversation round count, and hides in a new chat.
 enum TokenInfoStripStyle: String, CaseIterable, Identifiable, Hashable {
-    /// Same rounded surface as the floating tool status bar.
+    /// Same rounded surface as the floating tool status bar, compact grid.
     case toolbar
-    /// Compact capsule pill (the old footer capsule look).
-    case capsule
+    /// Same surface plus a 2pt context-window progress line along the bottom.
+    case progress
 
     var id: String { rawValue }
 }
@@ -458,12 +459,16 @@ struct TokenInfoSummary: Equatable {
     var contextUsed: Int = 0
     var contextWindow: Int = 0
     var tokensPerSecond: Double = 0
+    /// Uncompressed conversation rounds since the last compaction or new chat.
+    /// Plain live count, intentionally not tied to any provider's round limit.
+    var rounds: Int = 0
 
     /// Shown for a counter that has no value yet (see TokenInfoField).
     static let placeholder = "—"
 
     var contextLabel: String { AppLocalized("Context") }
     var speedLabel: String { AppLocalized("Speed") }
+    var roundsLabel: String { AppLocalized("Rounds") }
 
     var contextValue: String {
         guard contextUsed > 0 else { return Self.placeholder }
@@ -476,6 +481,16 @@ struct TokenInfoSummary: Equatable {
     var speedValue: String {
         guard tokensPerSecond > 0 else { return Self.placeholder }
         return String(format: "%.1f", tokensPerSecond) + " " + AppLocalized("tok/s")
+    }
+
+    var roundsValue: String {
+        rounds > 0 ? "\(rounds)" : Self.placeholder
+    }
+
+    /// Fraction of the model's context window used, for the optional 2pt bar.
+    var contextFraction: Double {
+        guard contextUsed > 0, contextWindow > 0 else { return 0 }
+        return min(1.0, Double(contextUsed) / Double(contextWindow))
     }
 
     var counterFields: [TokenInfoField] {

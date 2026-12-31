@@ -1027,6 +1027,10 @@ extension AIChatViewModel {
             // request never went out (candidate 1).
             Self.diagRequestSeq &+= 1
             let diagReqSeq = Self.diagRequestSeq
+            // [T-token-rounds] One round = one model request dispatched in the
+            // current uncompressed conversation (including tool iterations).
+            // 400 parity retries inside a single dispatch do not add rounds.
+            sessionUncompressedRounds += 1
             logger.info("[StreamDiag] req#\(diagReqSeq) DISPATCH turnCount=\(turnCount) session=\(self.sessionId ?? "nil") provider=\(provider.name) model=\(activeModelForOffload.id) messages=\(self.agentHistory.count) at=\(Self.diagTimestamp(Date()))")
 
             #if DEBUG

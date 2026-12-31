@@ -441,13 +441,13 @@ struct AppearanceSettingsView: View {
             // field (below the floating tool bar), and this picks its look.
             Section {
                 Picker(AppLocalized("Token Info Bar Style"), selection: $tokenInfoStripStyle) {
-                    Text("Match Tool Bar").tag(TokenInfoStripStyle.toolbar)
-                    Text("Capsule").tag(TokenInfoStripStyle.capsule)
+                    Text(AppLocalized("Match Tool Bar")).tag(TokenInfoStripStyle.toolbar)
+                    Text(AppLocalized("With Context Progress")).tag(TokenInfoStripStyle.progress)
                 }
             } header: {
                 Text("Token Info Bar")
             } footer: {
-                Text("Live token usage and output speed shown between the tool status bar and the input field. It appears once the conversation has used tokens and hides automatically in a new chat. Choose whether it uses the same rounded surface as the tool bar or a compact capsule.")
+                Text("Live context usage, uncompressed round count, token speeds and counters shown above the input field. Both styles share the same rounded surface as the tool bar; the second adds a 2pt context-window progress line.")
             }
 
             Section {

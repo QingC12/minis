@@ -292,6 +292,7 @@ extension AIChatViewModel {
         sessionOutputTokens = 0
         sessionCacheReadTokens = 0
         sessionCacheWriteTokens = 0
+        sessionUncompressedRounds = 0
         // [T-token-info-strip] Drop the previous session's strip figures
         // before the empty-session early return; a non-empty load republishes
         // them from rawMessages below.

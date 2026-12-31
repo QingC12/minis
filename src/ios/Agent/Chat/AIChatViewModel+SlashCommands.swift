@@ -337,6 +337,31 @@ extension AIChatViewModel {
         return true
     }
 
+    /// One-tap composer quick actions shown next to "+" in the input bar.
+    /// Same behaviour as `/compact`, `/memory`, and `/thinking` without
+    /// opening the slash menu or modifying the draft text.
+    func executeQuickAction(_ id: String) {
+        switch id {
+        case "compact":
+            compactAll()
+        case "memory":
+            memoryEnabled.toggle()
+            if let sid = sessionId {
+                Task { await ChatStore.shared.setMemoryEnabled(sessionId: sid, enabled: memoryEnabled) }
+            }
+            appendSystemInfo(memoryEnabled
+                ? AppLocalized("Memory on for this chat: memory is read and can be written.", comment: "/memory slash command result")
+                : AppLocalized("Memory off for this chat: memory is no longer read or written.", comment: "/memory slash command result"),
+                icon: "brain.head.profile")
+        case "thinking":
+            guard currentModelSupportsReasoning else { return }
+            let newLevel: ThinkingLevel = currentThinkingLevel.isEnabled ? .off : .medium
+            setThinkingLevel(newLevel)
+        default:
+            break
+        }
+    }
+
     func executeSlashCommand(_ cmd: SlashCommand) {
         // [T-slash-picker-recent] Record this use so the default `/`
         // picker (no filter) can rank by recency. Stored as
