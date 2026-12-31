@@ -98,13 +98,13 @@ enum CodexMinisLinkMapper {
             return mapped.absoluteString
         }
         let scopeAlternation = scopes.joined(separator: "|")
-        out = replaceMatches(in: out, pattern: #"\]\(/(?:"# + scopeAlternation + #")/[^\s)]+\)"#) { match in
-            let inner = String(match.dropFirst(2).dropLast(1))
+        out = replaceMatches(in: out, pattern: #"\((?:/(?:"# + scopeAlternation + #")/)[^\s)]+\)"#) { match in
+            let inner = String(match.dropFirst(1).dropLast(1))
             let decoded = inner.removingPercentEncoding ?? inner
             let safe = decoded.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? decoded
             let candidates = [URL(string: "file:///" + safe), URL(string: "file://" + safe)]
             for url in candidates.compactMap({ $0 }) {
-                if let mapped = minisURL(url) { return "](" + mapped.absoluteString + ")" }
+                if let mapped = minisURL(url) { return "(" + mapped.absoluteString + ")" }
             }
             return match
         }

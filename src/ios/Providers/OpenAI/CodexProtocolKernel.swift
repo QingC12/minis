@@ -26,6 +26,44 @@ enum CodexProtocolKernel {
     /// by the shell and parsed back by Minis for the Chinese summary bubble.
     static let toolTitleMarker = "# tool_title: "
 
+    /// Compact, cache-stable execution hint appended to every Codex request.
+    /// Tells the model to finish exploration in one command instead of looping
+    /// `pwd; date; ls` probes, which previously burned TTFT + tool iterations
+    /// and dragged the session-average tok/s down to ~10.
+    private static let executionEfficiencyContract =
+        "\n\n# Execution efficiency\n"
+        + "Finish workspace exploration in a single exec_command whenever possible. "
+        + "Do not repeat `pwd`, `date`, or `ls -la` probes on the same directory. "
+        + "Write a concise user-facing summary in the user's language."
+
+    /// Keeps only the high-signal workspace rules from the sanitized Minis
+    /// system prompt (≤ 2600 chars). The result is identical on every turn so
+    /// the relay's prefix cache keyed by `prompt_cache_key` stays warm, while
+    /// the total developer instructions drop from ~17.4 KB to ~10 KB.
+    private static func compactMinisInstructions(_ sanitized: String) -> String {
+        guard !sanitized.isEmpty else { return "" }
+        let maxChars = 2600
+        if sanitized.count <= maxChars { return sanitized }
+        var kept: [String] = []
+        var total = 0
+        for rawLine in sanitized.split(separator: "\n", omittingEmptySubsequences: false) {
+            let line = String(rawLine).trimmingCharacters(in: .whitespacesAndNewlines)
+            if line.isEmpty { continue }
+            let lower = line.lowercased()
+            let useful = lower.contains("/workspace/") || lower.contains("file://")
+                || lower.contains("tool_title") || lower.contains("agent-scheduled")
+                || lower.contains("agent-open") || lower.contains("workspace")
+                || lower.contains("attachment") || lower.contains("skill")
+                || lower.contains("中文") || lower.contains("summary") || lower.contains("shell")
+                || lower.contains("exec_command") || lower.contains("agentchat")
+            guard useful else { continue }
+            if total + line.count > maxChars { break }
+            kept.append(line)
+            total += line.count + 1
+        }
+        return kept.joined(separator: "\n")
+    }
+
     static func extractToolTitle(fromCommand command: String) -> String? {
         guard let firstLine = command.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false).first else {
             return nil
@@ -48,6 +86,24 @@ enum CodexProtocolKernel {
     /// Best-effort extraction of the real shell exit code from Minis' textual
     /// tool output, so Codex `output_schema` carries the true status instead of
     /// always reporting 0.
+    /// Best-effort wall-time extraction from Minis' textual tool output for the
+    /// Codex `exec_command`/`write_stdin` `output_schema` (`wall_time_seconds`).
+    private static func inferWallTimeSeconds(from text: String) -> Double {
+        let patterns = [
+            "wall_time_seconds[=:]\\s*([0-9]+(?:\\.[0-9]+)?)",
+            "wall[ _]time[=:]\\s*([0-9]+(?:\\.[0-9]+)?)\\s*s?"
+        ]
+        for pattern in patterns {
+            guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
+                  let match = regex.firstMatch(in: text, range: NSRange(location: 0, length: text.utf16.count)),
+                  match.numberOfRanges > 1,
+                  let range = Range(match.range(at: 1), in: text),
+                  let value = Double(text[range]), value.isFinite, value >= 0 else { continue }
+            return value
+        }
+        return 0.0
+    }
+
     private static func inferExitCode(from text: String) -> Int {
         let patterns = [
             "Exit code:\\s*(-?\\d+)",
@@ -175,14 +231,16 @@ enum CodexProtocolKernel {
             // sanitized Minis workspace/tool-title contract so Chinese summary
             // bubbles, file tools and prose return without leaking `minis`.
             let codexBase = CodexCLIProtocolAssets.baseInstructions(for: model)
-            let minisText = CodexTextSanitizer.outboundText(minisInstructions ?? "")
+            let minisText = compactMinisInstructions(
+                CodexTextSanitizer.outboundText(minisInstructions ?? "")
+            )
             let titleContract = "\n\n# Tool title contract\n"
                 + "Every exec_command / shell command MUST begin with a first line "
                 + "`\(toolTitleMarker)<5-10 word concise summary in the user's language>` "
                 + "followed by the real command on the next line. Keep user-facing prose in the user's language."
             instructions = minisText.isEmpty
-                ? codexBase + titleContract
-                : codexBase + "\n\n" + minisText + titleContract
+                ? codexBase + titleContract + executionEfficiencyContract
+                : codexBase + "\n\n" + minisText + titleContract + executionEfficiencyContract
         }
         let digest = SHA256.hash(data: Data(instructions.utf8)).map { String(format: "%02x", $0) }.joined()
         items.append([
@@ -261,7 +319,11 @@ enum CodexProtocolKernel {
                     return true
                 }()
                 out["output"] = needsSchemaWrap && !alreadySchemaJSON
-                    ? jsonString(["output": safeOutput, "exit_code": inferExitCode(from: safeOutput)])
+                    ? jsonString([
+                        "output": safeOutput,
+                        "exit_code": inferExitCode(from: safeOutput),
+                        "wall_time_seconds": inferWallTimeSeconds(from: safeOutput),
+                    ])
                     : safeOutput
             }
             return out
@@ -377,8 +439,17 @@ enum CodexProtocolKernel {
         if let str = value as? String { return escapeJSON(str) }
         if let bool = value as? Bool { return bool ? "true" : "false" }
         if value is NSNull { return "null" }
-        if let dbl = value as? Double, !dbl.isFinite { return "null" }
-        if let flt = value as? Float, !flt.isFinite { return "null" }
+        if let dbl = value as? Double {
+            guard dbl.isFinite else { return "null" }
+            return dbl == dbl.rounded() && abs(dbl) < 1e15
+                ? String(format: "%.0f", dbl) : String(dbl)
+        }
+        if let flt = value as? Float {
+            guard flt.isFinite else { return "null" }
+            let dbl = Double(flt)
+            return dbl == dbl.rounded() && abs(dbl) < 1e15
+                ? String(format: "%.0f", dbl) : String(dbl)
+        }
         if let number = value as? NSNumber { return number.stringValue }
         guard JSONSerialization.isValidJSONObject(value),
               let data = try? JSONSerialization.data(withJSONObject: value, options: []) else {

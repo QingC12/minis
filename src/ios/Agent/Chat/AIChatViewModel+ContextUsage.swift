@@ -100,6 +100,9 @@ extension AIChatViewModel {
             if tokenInfoSummary != nil { tokenInfoSummary = nil }
             return
         }
+        let speed = sessionDecodeTokensPerSecond > 0
+            ? sessionDecodeTokensPerSecond
+            : sessionOutputTokensPerSecond
         let next = TokenInfoSummary(
             input: sessionInputTokens,
             output: sessionOutputTokens,
@@ -107,9 +110,17 @@ extension AIChatViewModel {
             cacheWrite: sessionCacheWriteTokens,
             contextUsed: used,
             contextWindow: window,
-            tokensPerSecond: sessionOutputTokensPerSecond
+            tokensPerSecond: speed
         )
         if next != tokenInfoSummary { tokenInfoSummary = next }
+        // [T-speed-decode-split] Lightweight diagnostic: decode speed vs
+        // whole-session average, TTFT and tool iterations.
+        if sessionDecodeOutputTokens > 0 {
+            logger.info("[Speed] decode=\(String(format: "%.1f", sessionDecodeTokensPerSecond)) tok/s "
+                + "avg=\(String(format: "%.1f", sessionOutputTokensPerSecond)) tok/s "
+                + "ttft=\(String(format: "%.2f", sessionAverageTTFT))s "
+                + "iterations=\(sessionToolIterations)")
+        }
     }
 
     /// [T-ctx-usage-after-compact] Called when a compaction (manual or
@@ -360,9 +371,23 @@ extension AIChatViewModel {
         return (supported, enabled, level)
     }
 
-    /// Average output tokens per second across this session.
+    /// Average output tokens per second across this session, including TTFT,
+    /// prefill, tool execution and 400 fallback retries.
     var sessionOutputTokensPerSecond: Double {
         guard sessionStreamDuration > 0 else { return 0 }
         return Double(sessionStreamOutputTokens) / sessionStreamDuration
+    }
+
+    /// [T-speed-decode-split] Pure decode throughput (first text delta → stream
+    /// end). This is what the token strip displays as `速度`.
+    var sessionDecodeTokensPerSecond: Double {
+        guard sessionDecodeDuration > 0 else { return 0 }
+        return Double(sessionDecodeOutputTokens) / sessionDecodeDuration
+    }
+
+    /// Mean time to first token across this session's text-bearing iterations.
+    var sessionAverageTTFT: Double {
+        guard sessionTTFTSamples > 0 else { return 0 }
+        return sessionTTFTTotal / Double(sessionTTFTSamples)
     }
 }

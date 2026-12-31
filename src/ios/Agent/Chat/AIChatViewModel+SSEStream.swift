@@ -178,6 +178,9 @@ extension AIChatViewModel {
         var spokenTextOffset: Int = 0  // characters already submitted to TTS
         /// [FIX-261102-13] A non-blank textDelta came in this stream.
         var hasWrittenText = false
+        /// [T-speed-decode-split] Timestamp of the first non-blank textDelta,
+        /// used to separate pure decode speed from TTFT / prefill / retries.
+        var firstTextDeltaAt: Date? = nil
         /// Set true after the first textDelta stops the previous reply's TTS.
         var hasStoppedPreviousTTS = false
         /// Completed sentences extracted but not yet flushed to TTS — accumulated
@@ -679,6 +682,7 @@ extension AIChatViewModel {
                 // budget watcher lets it run on.
                 if !result.hasWrittenText, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     result.hasWrittenText = true
+                    result.firstTextDeltaAt = Date()
                     await MainActor.run { self.helperAwaitingModel = false }
                 }
                 if let blockIdx = currentTextBlockIdx {

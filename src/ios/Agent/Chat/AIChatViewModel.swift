@@ -1368,6 +1368,15 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
     var sessionStreamDuration: TimeInterval = 0
     /// Total output tokens produced during streaming (for speed calculation).
     var sessionStreamOutputTokens: Int = 0
+    /// [T-speed-decode-split] Pure decode window: output tokens / (streamEnd -
+    /// first non-blank textDelta), excluding TTFT, prefill, tool execution and
+    /// 400 fallback retries. This is the number users perceive as tok/s.
+    var sessionDecodeDuration: TimeInterval = 0
+    var sessionDecodeOutputTokens: Int = 0
+    /// First-token latency and tool-iteration diagnostics for the speed strip.
+    var sessionTTFTTotal: TimeInterval = 0
+    var sessionTTFTSamples: Int = 0
+    var sessionToolIterations: Int = 0
     /// Cumulative cache read tokens across all API calls in this session.
     var sessionCacheReadTokens: Int = 0
     /// Cumulative cache write (creation) tokens across all API calls in this session.

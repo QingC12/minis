@@ -1794,6 +1794,18 @@ extension AIChatViewModel {
                 sessionStreamDuration += iterationStreamDuration
                 sessionStreamOutputTokens += iterUsage.outputTokens
             }
+            // [T-speed-decode-split] Separate pure decode from TTFT / prefill /
+            // tool execution / 400 retries so the strip reports the real tok/s.
+            sessionToolIterations += 1
+            if let firstDelta = result.firstTextDeltaAt, iterUsage.outputTokens > 0 {
+                sessionTTFTTotal += max(0, firstDelta.timeIntervalSince(iterationStreamStart))
+                sessionTTFTSamples += 1
+                let decodeDuration = streamEnd.timeIntervalSince(firstDelta)
+                if decodeDuration > 0 {
+                    sessionDecodeDuration += decodeDuration
+                    sessionDecodeOutputTokens += iterUsage.outputTokens
+                }
+            }
             // [T-token-info-strip] The strip follows each API call's usage as
             // it lands, not only at turn end.
             publishTokenInfoSummary()

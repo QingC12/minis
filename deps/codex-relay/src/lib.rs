@@ -193,16 +193,17 @@ fn http_client(rt: &tokio::runtime::Runtime) -> Result<&'static reqwest::Client,
     }
     ensure_crypto_provider();
     let _guard = rt.enter();
-    // Keep the rustls/h2 TLS stack aligned with codex-rs, but do not reuse
-    // pooled idle connections: some relays close idle keep-alive/h2 connections
-    // sooner than the client expects, and reusing a stale pooled connection
-    // surfaces as `error sending request` on Rust and NSURLError -1005 on
-    // URLSession. A fresh connection per POST avoids both. System roots stay
-    // enabled; the official Let's Encrypt ISRG X1/YR roots are appended so iOS
-    // trust stores without YR still verify LE chains.
+    // Keep the rustls/h2 TLS stack aligned with codex-rs and reuse a small
+    // idle pool (2 connections/host) so multi-turn tool loops avoid a fresh
+    // TLS 1.3 + HTTP/2 handshake on every POST. A stale keep-alive connection
+    // closed by the relay is recovered by the one-shot fresh-connection retry
+    // in `run()` below, which also protects against NSURLError -1005 on the
+    // URLSession fallback. System roots stay enabled; the official Let's
+    // Encrypt ISRG X1/YR roots are appended so iOS trust stores without YR
+    // still verify LE chains.
     let mut builder = reqwest::Client::builder()
         .use_rustls_tls()
-        .pool_max_idle_per_host(0)
+        .pool_max_idle_per_host(2)
         .connect_timeout(Duration::from_secs(30));
     match reqwest::Certificate::from_pem_bundle(
         trust_anchors::LETS_ENCRYPT_ANCHORS_PEM.as_bytes(),
@@ -237,6 +238,16 @@ fn error_chain(err: &(dyn std::error::Error + 'static)) -> String {
         current = source.source();
     }
     out
+}
+
+/// True only for pre-response send errors that can be safely retried on a
+/// fresh connection. Never called after response headers arrive, so a retry
+/// cannot duplicate a billed model request or replay an SSE stream.
+fn is_transport_retryable(chain: &str) -> bool {
+    let lower = chain.to_ascii_lowercase();
+    ["error sending request", "connection reset", "connection closed",
+     "incomplete frame", "shutdown", "broken pipe", "eof occurred"]
+        .iter().any(|needle| lower.contains(needle))
 }
 
 fn cstr_to_string(ptr: *const c_char) -> Option<String> {
@@ -306,17 +317,32 @@ async fn run(url: String, headers: Vec<(String, String)>, body: String, shared: 
         }
     }
 
-    let response = match client
-        .post(&url)
-        .headers(header_map)
-        .body(body.into_bytes())
-        .send()
-        .await
-    {
-        Ok(r) => r,
-        Err(err) => {
-            shared.fail(format!("transport error: {}", error_chain(&err)));
-            return;
+    // Pool reuse improves multi-turn latency; if a relay closed an idle
+    // connection before we reused it, retry once on a fresh connection before
+    // surfacing the error to Swift (which still has its own URLSession fallback).
+    let bytes = body.into_bytes();
+    let mut attempted_reconnect = false;
+    let response = loop {
+        match client
+            .post(&url)
+            .headers(header_map.clone())
+            .body(bytes.clone())
+            .send()
+            .await
+        {
+            Ok(r) => break r,
+            Err(err) => {
+                let chain = error_chain(&err);
+                if shared.lock().finished {
+                    return;
+                }
+                if !attempted_reconnect && is_transport_retryable(&chain) {
+                    attempted_reconnect = true;
+                    continue;
+                }
+                shared.fail(format!("transport error: {}", chain));
+                return;
+            }
         }
     };
 
@@ -589,5 +615,14 @@ mod tests {
     fn header_parsing_drops_non_strings() {
         let v = parse_headers(r#"{"User-Agent":"codex_cli_rs/0.180.0","n":1}"#);
         assert_eq!(v, vec![("User-Agent".to_owned(), "codex_cli_rs/0.180.0".to_owned())]);
+    }
+
+    #[test]
+    fn retryable_transport_errors_are_classified() {
+        assert!(is_transport_retryable("error sending request for url | caused by: connection reset"));
+        assert!(is_transport_retryable("request failed | caused by: connection closed before message completed"));
+        assert!(is_transport_retryable("h2 protocol error: stream shutdown"));
+        assert!(!is_transport_retryable("invalid peer certificate: UnknownIssuer"));
+        assert!(!is_transport_retryable("operation aborted"));
     }
 }

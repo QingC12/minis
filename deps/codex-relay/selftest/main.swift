@@ -298,7 +298,9 @@ expectLink("./workspace/a.html", "minis://workspace/a.html")
 expectLink("sandbox:/mnt/data/workspace/a.html", "minis://workspace/a.html")
 expectLink("sandbox:/workspace/a.html", "minis://workspace/a.html")
 expectLink("file://workspace/%E4%B8%AD%E6%96%87.html", "minis://workspace/%E4%B8%AD%E6%96%87.html")
-expectLink("file://workspace/%25E4%25B8%25AD%25E6%2596%2587.html", "minis://workspace/%25E4%25B8%25AD%25E6%2596%2587.html")
+// Double-encoded CJK collapses to a single-encoded minis:// path; the
+// resolver still tolerates any remaining extra encoding layer.
+expectLink("file://workspace/%25E4%25B8%25AD%25E6%2596%2587.html", "minis://workspace/%E4%B8%AD%E6%96%87.html")
 guard CodexMinisLinkMapper.minisURL(URL(string: "https://example.com/workspace/a.html")!) == nil else {
     fail("http link must not be remapped")
 }
@@ -326,3 +328,53 @@ guard CodexMinisLinkMapper.hasMinisScopeHint("file://workspace/a.html"),
     fail("scope hint heuristic drift")
 }
 print("Codex Minis link mapper OK: 18 URL shapes + markdown normalization")
+
+// Speed optimizations: compact cache-stable instructions + execution
+// efficiency contract + real exit_code/wall_time_seconds in output_schema.
+guard uiWire.contains("# Execution efficiency") else {
+    fail("execution efficiency contract missing from wire body")
+}
+var longBody = body
+longBody["instructions"] = (0..<120).map { "Minis manual /var/minis/docs/rule_\($0) minis://workspace/f_\($0).txt" }.joined(separator: "\n")
+let longWire = CodexProtocolKernel.rewrite(
+    body: longBody, model: "gpt-6.3-astra", sessionId: sessionId,
+    clientMetadata: metadata, mode: .full
+)
+guard let longData = longWire.data(using: .utf8),
+      let longRoot = try? JSONSerialization.jsonObject(with: longData) as? [String: Any],
+      let longItems = longRoot["input"] as? [[String: Any]],
+      let firstItem = longItems.first,
+      let content = firstItem["content"] as? [[String: Any]],
+      let instr = content.first?["text"] as? String else {
+    fail("compact instructions wire body invalid")
+}
+guard instr.count < 12000, instr.contains("# Execution efficiency"),
+      instr.lowercased().contains("minis") == false else {
+    fail("compact instructions failed: len=\(instr.count)")
+}
+var exitBody = body
+exitBody["input"] = [
+    ["type": "message", "role": "user", "content": [["type": "input_text", "text": "run"]]],
+    ["type": "function_call", "name": "shell_execute",
+     "arguments": "{\"command\":\"false\"}", "call_id": "call_exit_1"],
+    ["type": "function_call_output", "call_id": "call_exit_1",
+     "output": "Exit code: 2 wall_time_seconds: 1.25 /var/minis/workspace/a.txt"],
+]
+let exitWire = CodexProtocolKernel.rewrite(
+    body: exitBody, model: "gpt-6.3-astra", sessionId: sessionId,
+    clientMetadata: metadata, mode: .full
+)
+guard let exitData = exitWire.data(using: .utf8),
+      let exitRoot = try? JSONSerialization.jsonObject(with: exitData) as? [String: Any],
+      let exitItems = exitRoot["input"] as? [[String: Any]],
+      let fco = exitItems.first(where: { ($0["type"] as? String) == "function_call_output" }),
+      let fcoText = fco["output"] as? String,
+      let fcoJSON = fcoText.data(using: .utf8),
+      let fcoObj = try? JSONSerialization.jsonObject(with: fcoJSON) as? [String: Any],
+      fcoObj["exit_code"] as? Int == 2,
+      (fcoObj["wall_time_seconds"] as? Double).map { abs($0 - 1.25) < 0.001 } == true,
+      (fcoObj["output"] as? String)?.contains("/workspace/workspace/a.txt") == true,
+      exitWire.lowercased().contains("minis") == false else {
+    fail("output_schema real exit_code/wall_time_seconds failed")
+}
+print("Codex speed parity OK: compact instructions + real exit_code/wall_time_seconds")
