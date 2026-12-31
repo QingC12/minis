@@ -98,15 +98,26 @@ enum CodexMinisLinkMapper {
             return mapped.absoluteString
         }
         let scopeAlternation = scopes.joined(separator: "|")
-        out = replaceMatches(in: out, pattern: #"\((?:/(?:"# + scopeAlternation + #")/)[^\s)]+\)"#) { match in
-            let inner = String(match.dropFirst(1).dropLast(1))
+        // Bare sanitized paths appear in three shapes in model prose:
+        //   (/workspace/a.html), （/workspace/a.html）, `/workspace/a.html`
+        // Preserve the original delimiters so markdown syntax stays valid.
+        let barePath = #"(?:/(?:"# + scopeAlternation + #")/)[^\s)\]）`"'>，。]+"#
+        func restoreBare(_ inner: String) -> String? {
             let decoded = inner.removingPercentEncoding ?? inner
             let safe = decoded.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? decoded
-            let candidates = [URL(string: "file:///" + safe), URL(string: "file://" + safe)]
-            for url in candidates.compactMap({ $0 }) {
-                if let mapped = minisURL(url) { return "(" + mapped.absoluteString + ")" }
+            for url in [URL(string: "file:///" + safe), URL(string: "file://" + safe)].compactMap({ $0 }) {
+                if let mapped = minisURL(url) { return mapped.absoluteString }
             }
-            return match
+            return nil
+        }
+        out = replaceMatches(in: out, pattern: #"[\(（]"# + barePath + #"[\)）]"#) { match in
+            let chars = Array(match)
+            guard chars.count >= 2, let mapped = restoreBare(String(chars.dropFirst().dropLast())) else { return match }
+            return String(chars[0]) + mapped + String(chars[chars.count - 1])
+        }
+        out = replaceMatches(in: out, pattern: #"`"# + barePath + #"`"#) { match in
+            guard let mapped = restoreBare(String(match.dropFirst().dropLast())) else { return match }
+            return "`" + mapped + "`"
         }
         return out
     }

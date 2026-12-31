@@ -1243,6 +1243,7 @@ struct AIChatView: View {
         .environment(\.openMinisURL, OpenMinisURLAction { url in
             handleMinisURLTap(url)
         })
+        .environment(\.hasMinisURLHandler, true)
         .environment(\.openImageGallery, OpenImageGalleryAction { presentation in
             imageGallery = presentation
         })

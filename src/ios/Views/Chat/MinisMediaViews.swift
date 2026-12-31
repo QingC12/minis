@@ -638,23 +638,49 @@ private struct OpenMinisURLKey: EnvironmentKey {
     static let defaultValue = OpenMinisURLAction { _ in .systemAction }
 }
 
+private struct HasMinisURLHandlerKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
 extension EnvironmentValues {
     var openMinisURL: OpenMinisURLAction {
         get { self[OpenMinisURLKey.self] }
         set { self[OpenMinisURLKey.self] = newValue }
     }
+    /// True only inside the AIChatView hierarchy where `\.openMinisURL` was
+    /// actually injected. V3 cells are hosted in isolated `UIHostingConfiguration`
+    /// trees that do not inherit AIChatView's environment (see
+    /// BridgedAssistantHeaderV3.swift:32).
+    var hasMinisURLHandler: Bool {
+        get { self[HasMinisURLHandlerKey.self] }
+        set { self[HasMinisURLHandlerKey.self] = newValue }
+    }
 }
 
-/// Thin modifier that overrides `\.openURL` for a subtree and forwards to the
-/// top-level `\.openMinisURL` action. Keeps cell-internal views from holding their
-/// own sheet @State (which would break presentation animations).
+/// Thin modifier that overrides `\.openURL` for a subtree and routes file
+/// links to AIChatView. Keeps cell-internal views from holding their own
+/// sheet @State (which would break presentation animations).
+///
+/// [T-v3-cell-link-broker] Inside AIChatView's own hierarchy the injected
+/// `\.openMinisURL` action is used directly. Inside V3's isolated cell
+/// hierarchies the environment key silently falls back to `.systemAction`,
+/// which swallowed taps on blue markdown file links (no preview, no share
+/// sheet) after switching models/providers or using a Codex-relayed reply.
+/// Those cells now forward through `MinisOpenURLBroker.shared`, whose
+/// `pendingURL` subscriber is AIChatView's `presentMinisOpenURL` →
+/// `handleMinisURLTap` (shape-based Codex link restoration included).
 struct MinisOpenURLHandler: ViewModifier {
     @Environment(\.openMinisURL) private var openMinisURL
+    @Environment(\.hasMinisURLHandler) private var hasMinisURLHandler
 
     func body(content: Content) -> some View {
         content
             .environment(\.openURL, OpenURLAction { url in
-                openMinisURL(url)
+                if hasMinisURLHandler {
+                    return openMinisURL(url)
+                }
+                MinisOpenURLBroker.shared.offer(url)
+                return .handled
             })
     }
 }

@@ -429,7 +429,7 @@ struct TokenInfoStrip: View {
                 HStack(spacing: columnGap) {
                     ForEach(summary.counterFields) { field in
                         moduleCell(label: field.label, value: field.value)
-                            .frame(maxWidth: .infinity, height: moduleHeight)
+                            .frame(maxWidth: .infinity, minHeight: moduleHeight, maxHeight: moduleHeight)
                     }
                 }
             }
