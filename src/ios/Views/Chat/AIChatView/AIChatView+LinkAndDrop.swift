@@ -168,12 +168,24 @@ extension AIChatView {
             return .handled
         }
         guard url.scheme == "minis" else {
-            // Sanitized link that could not be resolved to an existing file:
-            // surface the dismissible "File Not Found" alert instead of
-            // silently dropping the tap on `.systemAction`.
-            if CodexMinisLinkMapper.hasMinisScopeHint(url.absoluteString) {
-                let name = url.lastPathComponent.removingPercentEncoding ?? url.lastPathComponent
-                missingMinisFileName = name.isEmpty ? url.absoluteString : name
+            // [T-blue-link-no-silent-tap] Any local-looking link (file://,
+            // sandbox:, or scheme-less relative path) that survived sanitizing
+            // without a recognised Minis scope must NEVER fall through to
+            // `.systemAction`: iOS has no handler for those schemes, so the tap
+            // silently dies. Try the last path component under this chat's
+            // workspace as a final fallback, then surface the "File Not Found"
+            // alert so every blue file link has a visible outcome.
+            let rawName = url.lastPathComponent.removingPercentEncoding ?? url.lastPathComponent
+            let scheme = url.scheme?.lowercased()
+            let isLocalLink = scheme == nil || scheme == "file" || scheme == "sandbox"
+            if isLocalLink, !rawName.isEmpty,
+               let encoded = rawName.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
+               let candidate = URL(string: "minis://workspace/" + encoded),
+               resolveMinisFileURL(url: candidate, sessionId: vm.sessionId) != nil {
+                return handleMinisURLTapRaw(candidate)
+            }
+            if isLocalLink || CodexMinisLinkMapper.hasMinisScopeHint(url.absoluteString) {
+                missingMinisFileName = rawName.isEmpty ? url.absoluteString : rawName
                 return .handled
             }
             return .systemAction

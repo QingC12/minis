@@ -173,43 +173,19 @@ enum CodexRelayKernel {
         }
         let headersJSON = String(decoding: headersData, as: UTF8.self)
 
-        // 3. Try the Rust reqwest/rustls/h2 transport first. If the TLS stack
-        //    cannot reach the relay (old iOS trust store, h2/CDN incompatibility,
-        //    system proxy bypass), fall back to URLSession with the exact same
-        //    Codex identity headers and sanitized body. The fallback is
-        //    transport-only: Codex UA, zero Minis markers and the caller's
-        //    progressive 400-fallback tiers are all preserved.
-        do {
-            return try await streamRust(
-                url: url,
-                headersJSON: headersJSON,
-                bodyString: bodyString,
-                providerInstanceId: providerInstanceId,
-                sessionId: ids.sessionId
-            )
-        } catch {
-            guard !Task.isCancelled, Self.isRustTransportFailure(error) else { throw error }
-            return try await streamURLSession(
-                url: url,
-                headers: headers,
-                bodyString: bodyString,
-                providerInstanceId: providerInstanceId,
-                sessionId: ids.sessionId
-            )
-        }
-    }
-
-    /// Only Rust failures that happen before any HTTP response was received
-    /// are eligible for the URLSession fallback. Application-level HTTP errors
-    /// (400/401/403/429) and mid-stream read failures are never retried here.
-    private static func isRustTransportFailure(_ error: Error) -> Bool {
-        guard let relayError = error as? CodexRelayError else { return false }
-        let msg = relayError.message
-        return msg.contains("transport error:")
-            || msg.contains("client build failed:")
-            || msg.contains("tokio runtime unavailable")
-            || msg.contains("codex-relay kernel returned null handle")
-            || msg.contains("codex-relay transport failed")
+        // 3. [T-codex-fingerprint-parity] Rust reqwest/rustls/h2 is the SOLE
+        //    transport for Codex relay channels. URLSession uses iOS
+        //    SecureTransport with an entirely different TLS ClientHello and H2
+        //    SETTINGS fingerprint than desktop codex-rs, so the 1.36 fallback
+        //    is disabled: any Rust transport failure surfaces to the caller
+        //    instead of silently switching to an iOS-fingerprinted stack.
+        return try await streamRust(
+            url: url,
+            headersJSON: headersJSON,
+            bodyString: bodyString,
+            providerInstanceId: providerInstanceId,
+            sessionId: ids.sessionId
+        )
     }
 
     private static func streamRust(
@@ -298,105 +274,6 @@ enum CodexRelayKernel {
             status: status,
             headers: responseHeaders,
             urlResponse: httpResponse
-        )
-    }
-
-    /// URLSession transport fallback for relays whose TLS/h2 endpoint or iOS
-    /// proxy route is not reachable from the Rust rustls stack. Sends the exact
-    /// same Codex identity headers and sanitized body: UA stays
-    /// `codex_cli_rs/0.180.0 ...`, zero Minis markers reach the wire, and the
-    /// caller's progressive 400-fallback tiers operate unchanged.
-    private static func streamURLSession(
-        url: URL,
-        headers: [String: String],
-        bodyString: String,
-        providerInstanceId: String?,
-        sessionId: String
-    ) async throws -> CodexRelayResponse {
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.cachePolicy = .reloadIgnoringLocalCacheData
-        for (key, value) in headers {
-            request.setValue(value, forHTTPHeaderField: key)
-        }
-        request.httpBody = Data(bodyString.utf8)
-
-        do {
-            return try await sendURLSessionOnce(
-                session: NetworkSessionFactory.plain(),
-                request: request,
-                invalidateAfterStream: false,
-                providerInstanceId: providerInstanceId,
-                sessionId: sessionId
-            )
-        } catch {
-            // NSURLErrorNetworkConnectionLost (-1005, CFNetwork [4:-4]) before
-            // response headers means a pooled keep-alive / proxy tunnel was
-            // already closed by the relay. Retry exactly once on a fresh
-            // ephemeral session (no pooled connection reuse), with the same
-            // Codex identity headers and sanitized body.
-            guard !Task.isCancelled,
-                  let urlError = error as? URLError,
-                  urlError.code == .networkConnectionLost else { throw error }
-            return try await sendURLSessionOnce(
-                session: URLSession(configuration: .ephemeral),
-                request: request,
-                invalidateAfterStream: true,
-                providerInstanceId: providerInstanceId,
-                sessionId: sessionId
-            )
-        }
-    }
-
-    private static func sendURLSessionOnce(
-        session: URLSession,
-        request: URLRequest,
-        invalidateAfterStream: Bool,
-        providerInstanceId: String?,
-        sessionId: String
-    ) async throws -> CodexRelayResponse {
-        let (bytes, response) = try await session.bytes(for: request)
-        let http = response as? HTTPURLResponse
-        let status = http?.statusCode ?? 0
-        let responseHeaders = (http?.allHeaderFields ?? [:]).reduce(into: [String: String]()) { acc, pair in
-            if let key = pair.key as? String, let value = pair.value as? String {
-                acc[key] = value
-            }
-        }
-        if let nextState = responseHeaders.first(where: {
-            $0.key.lowercased() == "x-codex-turn-state"
-        })?.value, !nextState.isEmpty {
-            CodexRelayTurnState.store(
-                providerInstanceId: providerInstanceId,
-                sessionId: sessionId,
-                value: nextState
-            )
-        }
-        let stream = AsyncThrowingStream<String, Error> { continuation in
-            Task {
-                defer {
-                    if invalidateAfterStream { session.finishTasksAndInvalidate() }
-                }
-                do {
-                    for try await line in bytes.lines {
-                        guard !Task.isCancelled else { break }
-                        continuation.yield(line)
-                    }
-                    continuation.finish()
-                } catch {
-                    if Task.isCancelled {
-                        continuation.finish()
-                    } else {
-                        continuation.finish(throwing: error)
-                    }
-                }
-            }
-        }
-        return CodexRelayResponse(
-            lines: stream,
-            status: status,
-            headers: responseHeaders,
-            urlResponse: response
         )
     }
 }

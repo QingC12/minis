@@ -112,10 +112,14 @@ final class OpenAIProvider: LLMProvider {
     /// Mirrors `get_codex_user_agent()` from
     /// `codex-rs/login/src/auth/default_client.rs:154-180`:
     /// `<originator>/<version> (<os> <version>; <arch>) <terminal-detection>`.
-    /// iOS has no terminal emulator, so the trailing segment is the neutral
-    /// `codex_cli` identifier; no Minis branding appears in the UA.
+    /// OS/arch come from this workstation's `os_info::get()` equivalent
+    /// (Windows 10.0.26200 / x86_64). The trailing token is `user_agent()`
+    /// from `codex-rs/terminal-detection/src/lib.rs`, whose priority order is
+    /// `TERM_PROGRAM[/version]` → `WT_SESSION` (`WindowsTerminal`) → `TERM`;
+    /// on this workstation `TERM=dumb` with no other terminal variables, so
+    /// the official desktop UA ends with `dumb`. No iOS/Minis marker appears.
     static var codexUserAgent: String {
-        "codex_cli_rs/\(codexClientVersion) (iOS \(DeviceInfo.systemVersion); arm64) codex_cli"
+        "codex_cli_rs/\(codexClientVersion) (Windows 10.0.26200; x86_64) dumb"
     }
 
     /// [T-codex-fast-mode] UserDefaults key for the Codex Fast Mode toggle.

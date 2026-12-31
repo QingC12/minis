@@ -270,6 +270,13 @@ https://dl-cdn.alpinelinux.org/alpine/v${ALPINE_VERSION}/main
 https://dl-cdn.alpinelinux.org/alpine/v${ALPINE_VERSION}/community
 EOF
 
+    # [T-codex-apply-patch] Install the official Codex freeform apply_patch
+    # executor so the `apply_patch` custom ToolSpec has a real implementation
+    # in the iSH runtime (Add / Delete / Update File via busybox patch).
+    mkdir -p "$ROOTFS_DATA/usr/local/bin"
+    cp "$SCRIPT_DIR/apply_patch.sh" "$ROOTFS_DATA/usr/local/bin/apply_patch"
+    chmod 755 "$ROOTFS_DATA/usr/local/bin/apply_patch"
+
     log_success "Rootfs configured"
 }
 

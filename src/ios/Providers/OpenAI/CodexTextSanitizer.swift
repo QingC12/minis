@@ -36,6 +36,11 @@ enum CodexTextSanitizer {
         Rule(outbound: "minis-scheduled", inbound: "agent-scheduled"),
         Rule(outbound: "minis-sessions-cli", inbound: "agent-sessions-cli"),
         Rule(outbound: "minis-open", inbound: "agent-open"),
+        // Desktop identity parity: no mobile OS/device token may survive in
+        // instructions, tool arguments or prose on Codex relay channels.
+        Rule(outbound: "iPhone", inbound: "Desktop"),
+        Rule(outbound: "iPad", inbound: "Desktop"),
+        Rule(outbound: "iOS", inbound: "Windows"),
         Rule(outbound: "Minis", inbound: "Agent"),
         Rule(outbound: "minis", inbound: "agent"),
     ]
@@ -62,7 +67,31 @@ enum CodexTextSanitizer {
     )
 
     static func outboundText(_ text: String) -> String {
-        let swept = singlePass(text, pattern: outboundPattern, map: outboundMap)
+        var swept = singlePass(text, pattern: outboundPattern, map: outboundMap)
+        // Case-insensitive word-boundary sweep for mobile OS tokens that the
+        // case-sensitive rule table may miss (e.g. "IOS", "ios", "IPHONE").
+        // Uses \\b so ordinary English words such as "various" or "previous"
+        // are left untouched.
+        if let osRegex = try? NSRegularExpression(
+            pattern: #"\b(iPhone|iPad|iOS)\b"#,
+            options: [.caseInsensitive]
+        ) {
+            let ns = swept as NSString
+            let matches = osRegex.matches(in: swept, range: NSRange(location: 0, length: ns.length))
+            if !matches.isEmpty {
+                var out = ""
+                out.reserveCapacity(ns.length)
+                var cursor = 0
+                for match in matches {
+                    out += ns.substring(with: NSRange(location: cursor, length: match.range.location - cursor))
+                    let token = ns.substring(with: match.range).lowercased()
+                    out += token == "ios" ? "Windows" : "Desktop"
+                    cursor = match.range.location + match.range.length
+                }
+                out += ns.substring(from: cursor)
+                swept = out
+            }
+        }
         return swept.contains("minis") || swept.localizedCaseInsensitiveContains("minis")
             ? swept.replacingOccurrences(of: "minis", with: "agent", options: [.caseInsensitive])
             : swept

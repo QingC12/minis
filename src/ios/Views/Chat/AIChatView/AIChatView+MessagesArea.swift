@@ -398,6 +398,7 @@ enum SessionLoadingDots {
 struct TokenInfoStrip: View {
     let summary: TokenInfoSummary
     var style: TokenInfoStripStyle = .toolbar
+    @Environment(\.colorScheme) private var colorScheme
 
     private let outerCorner: CGFloat = 11
     private let tileCorner: CGFloat = 9
@@ -407,11 +408,18 @@ struct TokenInfoStrip: View {
     private let columnGap: CGFloat = 4
     private let moduleHeight: CGFloat = 24
 
+    /// [T-token-strip-composer-material] In light mode the strip uses the
+    /// exact same surface and shadow as `ComposerSurface`, and its tiles use
+    /// `ChatColors.inputIconBg` (the same fill as the composer's +/compress/
+    /// thinking/slash buttons) with no hairline outline. Dark mode keeps the
+    /// subtle hairlines that already read well against the dark composer.
+    private var isDark: Bool { colorScheme == .dark }
+
     var body: some View {
         HStack(spacing: 7) {
             iconTile
             Rectangle()
-                .fill(ChatColors.inputBorder)
+                .fill(ChatColors.inputBorder.opacity(isDark ? 0.8 : 0.45))
                 .frame(width: 0.5, height: 30)
             VStack(spacing: rowGap) {
                 GeometryReader { geo in
@@ -439,12 +447,14 @@ struct TokenInfoStrip: View {
         .frame(maxWidth: .infinity, minHeight: 55)
         .background(
             RoundedRectangle(cornerRadius: outerCorner, style: .continuous)
-                .fill(ChatColors.background)
+                .fill(ChatColors.inputBg)
         )
         .overlay(
             RoundedRectangle(cornerRadius: outerCorner, style: .continuous)
-                .stroke(ChatColors.inputBorder, lineWidth: 0.5)
+                .stroke(isDark ? ChatColors.inputBorder : Color.clear, lineWidth: 0.5)
         )
+        .shadow(color: Color.black.opacity(0.12), radius: 8, x: 0, y: 2)
+        .shadow(color: Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0, alpha: 0.5) : UIColor(white: 0, alpha: 0) }), radius: 8, x: 0, y: -4)
         .overlay(alignment: .bottom) {
             if style == .progress {
                 GeometryReader { geo in
@@ -485,11 +495,11 @@ struct TokenInfoStrip: View {
         .frame(width: tileSize, height: tileSize)
         .background(
             RoundedRectangle(cornerRadius: tileCorner, style: .continuous)
-                .fill(ChatColors.secondaryBg)
+                .fill(ChatColors.inputIconBg)
         )
         .overlay(
             RoundedRectangle(cornerRadius: tileCorner, style: .continuous)
-                .stroke(ChatColors.inputBorder, lineWidth: 0.5)
+                .stroke(isDark ? ChatColors.inputIconBorder : Color.clear, lineWidth: 0.5)
         )
     }
 
@@ -515,11 +525,11 @@ struct TokenInfoStrip: View {
         .padding(.vertical, 1)
         .background(
             RoundedRectangle(cornerRadius: moduleCorner, style: .continuous)
-                .fill(ChatColors.secondaryBg)
+                .fill(ChatColors.inputIconBg)
         )
         .overlay(
             RoundedRectangle(cornerRadius: moduleCorner, style: .continuous)
-                .stroke(ChatColors.inputBorder, lineWidth: 0.5)
+                .stroke(isDark ? ChatColors.inputIconBorder : Color.clear, lineWidth: 0.5)
         )
     }
 }

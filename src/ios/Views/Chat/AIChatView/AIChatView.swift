@@ -482,6 +482,9 @@ struct AIChatView: View {
     @State var hasInjectedShareContent = false
     @State var showModelPicker = false
     @State var showThinkingLevelSheet = false
+    /// Composer "深度思考" pill opens the same level picker as the navbar badge;
+    /// mounted on the composer so it works even when the badge is hidden.
+    @State var showComposerThinkingSheet = false
     @State var showSessionSkills = false
     @State var showSessionMCPs = false
     @State var showSessionMemory = false

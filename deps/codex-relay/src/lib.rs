@@ -27,8 +27,6 @@ use std::panic::AssertUnwindSafe;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, Once, OnceLock};
 use std::time::{Duration, Instant};
 
-mod trust_anchors;
-
 use futures_util::{FutureExt, StreamExt};
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use tokio::task::AbortHandle;
@@ -193,33 +191,15 @@ fn http_client(rt: &tokio::runtime::Runtime) -> Result<&'static reqwest::Client,
     }
     ensure_crypto_provider();
     let _guard = rt.enter();
-    // Keep the rustls/h2 TLS stack aligned with codex-rs and reuse a small
-    // idle pool (2 connections/host) so multi-turn tool loops avoid a fresh
-    // TLS 1.3 + HTTP/2 handshake on every POST. A stale keep-alive connection
-    // closed by the relay is recovered by the one-shot fresh-connection retry
-    // in `run()` below, which also protects against NSURLError -1005 on the
-    // URLSession fallback. System roots stay enabled; the official Let's
-    // Encrypt ISRG X1/YR roots are appended so iOS trust stores without YR
-    // still verify LE chains.
-    let mut builder = reqwest::Client::builder()
+    // [T-codex-fingerprint-parity] Exact match with codex-rs 0.180.0's
+    // `HttpClientBuilder::default()` (codex-rs/http-client/src/client_builder.rs:478):
+    // rustls + aws-lc-rs provider, hyper/h2 defaults, rustls-tls-native-roots,
+    // no custom root anchors, no pool cap, no connect_timeout, no h2 keep-alive
+    // overrides. All crate versions in Cargo.lock are pinned to the official
+    // codex-rs lockfile so ClientHello / H2 SETTINGS / trust roots match the
+    // desktop client. Request lifetime is bounded by Swift Task cancellation.
+    let client = reqwest::Client::builder()
         .use_rustls_tls()
-        .pool_max_idle_per_host(2)
-        .connect_timeout(Duration::from_secs(30));
-    match reqwest::Certificate::from_pem_bundle(
-        trust_anchors::LETS_ENCRYPT_ANCHORS_PEM.as_bytes(),
-    ) {
-        Ok(anchors) => {
-            for cert in anchors {
-                builder = builder.add_root_certificate(cert);
-            }
-        }
-        Err(err) => {
-            // Never abort client creation on an embedded-anchor parse error:
-            // system roots still work, and Swift falls back to URLSession.
-            eprintln!("codex-relay: embedded trust anchor parse failed: {err}");
-        }
-    }
-    let client = builder
         .build()
         .map_err(|e| format!("client build failed: {}", error_chain(&e)))?;
     let _ = CLIENT.set(client);

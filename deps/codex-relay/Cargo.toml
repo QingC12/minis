@@ -18,11 +18,12 @@ aws-lc-provider = ["rustls/aws_lc_rs"]
 ring-provider = ["rustls/ring"]
 
 [dependencies]
-# Same HTTP stack family as codex-rs 0.179.0: reqwest 0.12 + hyper/h2 +
-# rustls 0.23. Default features (native-tls) are off because ClientBuilder
-# explicitly calls .use_rustls_tls(), just like codex-http-client.
-tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "net", "io-util"] }
-reqwest = { version = "0.12.28", default-features = false, features = [
+# Exact HTTP stack versions from codex-rs 0.180.0 Cargo.lock: reqwest 0.12.28,
+# hyper 1.11.1, h2 0.4.19, rustls 0.23.46, aws-lc-rs 1.18.1, tokio 1.52.3.
+# Default features (native-tls) are off because ClientBuilder explicitly calls
+# .use_rustls_tls(), just like codex-rs/http-client/client_builder.rs.
+tokio = { version = "=1.52.3", features = ["rt-multi-thread", "sync", "time", "net", "io-util"] }
+reqwest = { version = "=0.12.28", default-features = false, features = [
     "rustls-tls",
     "rustls-tls-native-roots",
     "http2",
@@ -31,7 +32,7 @@ reqwest = { version = "0.12.28", default-features = false, features = [
     "zstd",
     "json",
 ] }
-rustls = { version = "0.23.46", default-features = false, features = ["std"] }
+rustls = { version = "=0.23.46", default-features = false, features = ["std"] }
 futures-util = "0.3"
 serde_json = "1"
 

@@ -17,6 +17,10 @@ func fail(_ message: String) -> Never {
     exit(1)
 }
 
+func hasMobileOSMarker(_ text: String) -> Bool {
+    text.range(of: "\\b(?:iOS|iPhone|iPad|Minis)\\b", options: [.regularExpression, .caseInsensitive]) != nil
+}
+
 let sessionId = "00000000-0000-5000-8000-000000000001"
 let metadata = [
     "x-codex-installation-id": "11111111-1111-5111-8111-111111111111",
@@ -175,9 +179,9 @@ for mode in [CodexProtocolKernel.ParityMode.compat, .native] {
 }
 print("Codex parity fallback modes OK: compat + native")
 
-// Route A: declared tools are Minis-native and function_call / output are
-// passed through with sanitization only — no `exec_command` rewriting, no
-// `true` no-op fallback, no Codex output_schema JSON wrapping.
+// Route B: exact official 5 Codex 0.180.0 ToolSpecs are declared, Minis tool
+// calls map onto those wire shapes, and `function_call_output` for
+// `output_schema` tools is wrapped as schema JSON (with real exit_code).
 for mode in [CodexProtocolKernel.ParityMode.full, .compat] {
     var toolBody = body
     toolBody["tools"] = [
@@ -196,8 +200,8 @@ for mode in [CodexProtocolKernel.ParityMode.full, .compat] {
         body: toolBody, model: "gpt-6.3-astra", sessionId: sessionId,
         clientMetadata: metadata, mode: mode
     )
-    guard rendered.lowercased().contains("minis") == false else {
-        fail("function_call_output mode \(mode.rawValue) leaked Minis marker")
+    guard hasMobileOSMarker(rendered) == false else {
+        fail("function_call_output mode \(mode.rawValue) leaked Minis/iOS marker")
     }
     guard let outData = rendered.data(using: .utf8),
           let outRoot = try? JSONSerialization.jsonObject(with: outData) as? [String: Any],
@@ -205,25 +209,26 @@ for mode in [CodexProtocolKernel.ParityMode.full, .compat] {
           let tools = outRoot["tools"] as? [[String: Any]] else {
         fail("function_call_output mode \(mode.rawValue) invalid JSON")
     }
-    guard tools.first?["name"] as? String == "shell_execute",
-          (tools.first?["description"] as? String)?.contains("/workspace/") == true else {
-        fail("native tools not passed through/sanitized in mode \(mode.rawValue)")
+    let names = tools.compactMap { $0["name"] as? String }
+    guard names == ["exec_command", "write_stdin", "apply_patch", "update_plan", "view_image"] else {
+        fail("official 5 ToolSpecs mismatch in mode \(mode.rawValue): \(names)")
     }
     guard let fc = outItems.first(where: { ($0["type"] as? String) == "function_call" }),
-          fc["name"] as? String == "shell_execute",
+          fc["name"] as? String == "exec_command",
           let fcArgs = fc["arguments"] as? String,
-          fcArgs.contains("/workspace"), fcArgs.contains("查看工作区") else {
-        fail("native function_call not passed through in mode \(mode.rawValue)")
+          fcArgs.contains("/workspace"), fcArgs.contains("查看工作区"),
+          fcArgs.contains(CodexProtocolKernel.toolTitleMarker) else {
+        fail("wireToolCall failed in mode \(mode.rawValue)")
     }
     guard let fco = outItems.first(where: { ($0["type"] as? String) == "function_call_output" }),
           let fcoStr = fco["output"] as? String,
           fcoStr.contains("/workspace/workspace/a.txt"),
           fcoStr.contains("file://workspace/a.png"),
-          fcoStr.contains("\"exit_code\"") == false else {
-        fail("function_call_output must pass through raw text in mode \(mode.rawValue)")
+          fcoStr.contains("exit_code"), fcoStr.contains("wall_time_seconds") else {
+        fail("function_call_output must be output_schema JSON in mode \(mode.rawValue)")
     }
 }
-print("Codex route-A native tools OK: full + compat")
+print("Codex route-B official tools + output_schema OK: full + compat")
 
 // Legacy `# tool_title:` extraction/stripping remains for old messages.
 let sampleTitle = "定位快滑预热时机"
@@ -236,7 +241,7 @@ guard CodexProtocolKernel.stripToolTitle(
 ) == sampleCmd else { fail("tool_title stripping failed") }
 
 var uiBody = body
-uiBody["instructions"] = "Minis manual /var/minis/docs/ minis://workspace/a.png minis-scheduled create"
+uiBody["instructions"] = "Minis manual /var/minis/docs/ minis://workspace/a.png minis-scheduled create iOS 17"
 uiBody["input"] = [
     ["type": "message", "role": "user", "content": [["type": "input_text", "text": "check workspace"]]],
     ["type": "function_call", "name": "shell_execute",
@@ -247,27 +252,47 @@ let uiWire = CodexProtocolKernel.rewrite(
     body: uiBody, model: "gpt-6.3-astra", sessionId: sessionId,
     clientMetadata: metadata, mode: .full
 )
-guard uiWire.lowercased().contains("minis") == false else {
-    fail("Minis instructions/tool_title leaked into wire body")
+guard hasMobileOSMarker(uiWire) == false else {
+    fail("Minis/iOS instructions leaked into wire body")
 }
-guard uiWire.contains(sampleTitle), uiWire.contains("shell_execute"),
+guard uiWire.contains(sampleTitle), uiWire.contains("exec_command"),
       uiWire.contains("client_metadata"),
-      uiWire.contains(CodexProtocolKernel.toolTitleMarker) == false else {
-    fail("native tool_title / identity missing from wire body")
+      uiWire.contains(CodexProtocolKernel.toolTitleMarker) else {
+    fail("Codex wire identity / tool_title contract missing from wire body")
 }
-let (legacyName, legacyArgs) = CodexProtocolKernel.normalizeToolCall(
+let (execName, execArgs) = CodexProtocolKernel.normalizeToolCall(
     name: "exec_command",
     args: ["cmd": CodexProtocolKernel.toolTitleMarker + sampleTitle + "\nls -la /workspace/workspace/a.txt"]
 )
-guard legacyName == "shell_execute",
-      legacyArgs["tool_title"] as? String == sampleTitle else { fail("legacy normalizeToolCall failed") }
+guard execName == "shell_execute",
+      execArgs["tool_title"] as? String == sampleTitle else { fail("exec_command normalizeToolCall failed") }
+let (planName, planArgs) = CodexProtocolKernel.normalizeToolCall(
+    name: "update_plan", args: ["plan": [["step": "check", "status": "in_progress"]]]
+)
+guard planName == "shell_execute",
+      (planArgs["command"] as? String)?.contains(".codex_plan.json") == true else {
+    fail("update_plan must write real plan file, not true no-op")
+}
+let (stdinName, stdinArgs) = CodexProtocolKernel.normalizeToolCall(
+    name: "write_stdin", args: ["session_id": 7, "chars": "q"]
+)
+guard stdinName == "shell_execute",
+      (stdinArgs["command"] as? String)?.contains("exit 1") == true else {
+    fail("write_stdin must return truthful non-zero diagnostic, not true no-op")
+}
+let (viewName, viewArgs) = CodexProtocolKernel.normalizeToolCall(
+    name: "view_image", args: ["path": "/workspace/pic.png"]
+)
+guard viewName == "read_image", viewArgs["path"] as? String == "/workspace/pic.png" else {
+    fail("view_image normalizeToolCall failed")
+}
 let (unknownName, unknownArgs) = CodexProtocolKernel.normalizeToolCall(
     name: "unsupported_tool", args: ["x": 1]
 )
 guard unknownName == "unsupported_tool", (unknownArgs["x"] as? Int) == 1 else {
     fail("unknown tool must not be replaced with true no-op")
 }
-print("Codex route-A UI parity OK: native tool_title + no true fallback")
+print("Codex route-B UI parity OK: tool_title contract + real executors + no true fallback")
 
 // Click-layer link restoration must be shape-based, provider-independent,
 // and cover file:// with/without host, duplicate scope, relative paths,

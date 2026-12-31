@@ -113,6 +113,17 @@ extension AIChatView {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
+        .sheet(isPresented: $showComposerThinkingSheet) {
+            ThinkingLevelSheetView(
+                currentLevel: vm.currentThinkingLevel,
+                availableLevels: vm.availableThinkingLevels,
+                onSelect: { newLevel in
+                    vm.setThinkingLevel(newLevel)
+                    showComposerThinkingSheet = false
+                }
+            )
+            .presentationDetents([.medium])
+        }
         return AnyView(row)
     }
 
@@ -280,7 +291,16 @@ extension AIChatView {
         active: Bool,
         @ViewBuilder icon: () -> Icon
     ) -> some View {
-        Button { vm.executeQuickAction(id) } label: {
+        Button {
+            // The thinking pill opens the level picker instead of toggling
+            // .off/.medium directly, matching the navbar badge behaviour.
+            if id == "thinking" {
+                guard vm.currentModelSupportsReasoning else { return }
+                showComposerThinkingSheet = true
+            } else {
+                vm.executeQuickAction(id)
+            }
+        } label: {
             HStack(spacing: 4) {
                 icon()
                     .foregroundStyle(active ? Color.accentColor : ChatColors.secondaryText)
