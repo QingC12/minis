@@ -1337,14 +1337,18 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
     /// shares it. Read from UserDefaults at send time (`autoCompactSetting`),
     /// so switching it off in Settings applies to chats already open.
     static let autoCompactKey = "autoCompactOnThreshold"
-    @Published var autoCompactEnabled: Bool = UserDefaults.standard.bool(forKey: AIChatViewModel.autoCompactKey) {
+    @Published var autoCompactEnabled: Bool = AutoCompactSettings.enabled {
         didSet {
             guard autoCompactEnabled != oldValue else { return }
             UserDefaults.standard.set(autoCompactEnabled, forKey: Self.autoCompactKey)
+            // [T-global-auto-compact] The "Compact & Enable Auto-Compact"
+            // button and Settings > Appearance > Context share one master
+            // switch, applied to all providers including future ones.
+            AutoCompactSettings.enabled = autoCompactEnabled
         }
     }
     /// The current global setting, not this view model's copy from init.
-    var autoCompactSetting: Bool { UserDefaults.standard.bool(forKey: Self.autoCompactKey) }
+    var autoCompactSetting: Bool { AutoCompactSettings.enabled }
     /// When true, shows a prompt telling user to start a new session or clear chat.
     @Published var showContextExhaustedPrompt = false
     /// Message text held back while the compact-before-send prompt is shown.

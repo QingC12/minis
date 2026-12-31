@@ -263,36 +263,32 @@ extension AIChatView {
         .accessibilityHint(Text("Toggles reading replies aloud", comment: "VoiceOver hint for the read-replies toggle"))
     }
 
-    /// [T-composer-quick-actions] One-tap compact / thinking pills using the
-    /// same icons as their `/` command entries. Memory lives in the `/` menu.
+    /// [T-composer-quick-actions] Icon-only compact / thinking buttons that
+    /// share the exact `+` button shape (34pt circle, `inputIconBg`,
+    /// `inputIconBorder`, `secondaryText`) with no separate highlight fill.
+    /// Memory lives in the `/` menu.
     @ViewBuilder
     private var quickActionButtons: some View {
         let thinkingActive = vm.currentThinkingLevel.isEnabled && vm.currentModelSupportsReasoning
-        quickActionPill(id: "compact", title: AppLocalized("Compact"), active: false) {
+        quickActionButton(id: "compact", title: AppLocalized("Compact"), active: false) {
             Image(systemName: "arrow.down.right.and.arrow.up.left")
-                .font(.system(size: 13, weight: .medium))
+                .font(.system(size: 17, weight: .medium))
         }
-        quickActionPill(id: "thinking", title: AppLocalized("Thinking"), active: thinkingActive) {
+        quickActionButton(id: "thinking", title: AppLocalized("Thinking"), active: thinkingActive) {
             Image("ThinkingIcon")
                 .resizable()
-                .frame(width: 14, height: 14)
+                .frame(width: 16, height: 16)
         }
     }
 
-    /// Fixed 70pt pill so the two labels are never squeezed into "..." on a
-    /// 390pt screen; on a 320pt screen they degrade to 30pt icon-only circles.
-    private var showQuickActionLabels: Bool {
-        inputBottomRowWidth <= 0 || inputBottomRowWidth >= 300
-    }
-
-    private func quickActionPill<Icon: View>(
+    private func quickActionButton<Icon: View>(
         id: String,
         title: String,
         active: Bool,
         @ViewBuilder icon: () -> Icon
     ) -> some View {
         Button {
-            // The thinking pill opens the level picker instead of toggling
+            // The thinking button opens the level picker instead of toggling
             // .off/.medium directly, matching the navbar badge behaviour.
             if id == "thinking" {
                 guard vm.currentModelSupportsReasoning else { return }
@@ -301,27 +297,12 @@ extension AIChatView {
                 vm.executeQuickAction(id)
             }
         } label: {
-            HStack(spacing: 4) {
-                icon()
-                    .foregroundStyle(active ? Color.accentColor : ChatColors.secondaryText)
-                if showQuickActionLabels {
-                    Text(title)
-                        .font(.system(.caption, weight: .medium))
-                        .foregroundStyle(active ? Color.accentColor : ChatColors.secondaryText)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                        .allowsTightening(true)
-                }
-            }
-            .frame(width: showQuickActionLabels ? 70 : 30, height: 28)
-            .background(active ? Color.accentColor.opacity(0.14) : ChatColors.inputIconBg)
-            .clipShape(Capsule())
-            .overlay(
-                Capsule().stroke(
-                    active ? Color.accentColor.opacity(0.4) : ChatColors.inputIconBorder,
-                    lineWidth: 0.5
-                )
-            )
+            icon()
+                .foregroundStyle(active ? Color.accentColor : ChatColors.secondaryText)
+                .frame(width: 34, height: 34)
+                .background(ChatColors.inputIconBg)
+                .clipShape(Circle())
+                .overlay(Circle().stroke(ChatColors.inputIconBorder, lineWidth: 0.5))
         }
         .accessibilityLabel(Text(title))
     }

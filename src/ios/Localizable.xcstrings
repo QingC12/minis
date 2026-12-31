@@ -1,6 +1,30 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Token Compact Line" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Token Compact Line" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "Token 压缩阈值" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "Token 壓縮閾值" } }
+      }
+    },
+    "Turn Compact Line" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Turn Compact Line" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "轮数压缩阈值" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "輪數壓縮閾值" } }
+      }
+    },
+    "Global auto-compact settings apply to every provider and model, including ones added later. Token line 0 follows the context-window policy; turn line 0 disables round-based compaction. Per-model values in Provider Details override these defaults." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Global auto-compact settings apply to every provider and model, including ones added later. Token line 0 follows the context-window policy; turn line 0 disables round-based compaction. Per-model values in Provider Details override these defaults." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "自动压缩设置全局生效，覆盖所有供应商与模型（包括后期新增的）。Token 阈值填 0 表示按上下文窗口策略自动计算；轮数阈值填 0 表示关闭按轮数压缩。供应商详情中单独设置的模型优先级更高。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "自動壓縮設定全域生效，涵蓋所有供應商與模型（包括後期新增的）。Token 閾值填 0 表示依上下文視窗策略自動計算；輪數閾值填 0 表示關閉按輪數壓縮。供應商詳情中單獨設定的模型優先順序更高。" } }
+      }
+    },
     "Rounds" : {
       "extractionState" : "manual",
       "localizations" : {

@@ -13,14 +13,18 @@ extension AIChatViewModel {
     /// Explicit token compaction line for the active model, or nil to derive
     /// the line from the context-window policy. Values <= 0 count as unset.
     func autoCompactTokenLine() -> Int? {
-        guard let line = resolveCurrentEntry()?.overrides.autoCompactTokenLine, line > 0 else { return nil }
-        return line
+        AutoCompactSettings.effectiveTokenLine(
+            modelOverride: resolveCurrentEntry()?.overrides.autoCompactTokenLine
+        )
     }
 
     /// Outbound agent-loop turn line for the active model: the per-model
-    /// override when set (0 = off for this model), otherwise the global 90.
+    /// override when set (0 = off for this model), otherwise the global line
+    /// from Settings > Appearance > Context (default 90).
     func autoCompactTurnLine() -> Int {
-        resolveCurrentEntry()?.overrides.autoCompactTurnLine ?? ContextPolicy.agentLoopCompactLine
+        AutoCompactSettings.effectiveTurnLine(
+            modelOverride: resolveCurrentEntry()?.overrides.autoCompactTurnLine
+        )
     }
 
     /// Check context usage against the model's policy thresholds.
@@ -69,7 +73,14 @@ extension AIChatViewModel {
         // at 90 so the summary replaces the history before the refusal, then
         // the caller resumes the same conversation — no new session needed.
         var verdict = result
-        if result == .ok, ContextPolicy.turnBudgetExceeded(agentLoopTurns: m.agentLoopTurns, line: turnLine) {
+        // [T-global-auto-compact] Settings > Appearance > Context master switch
+        // controls automatic summarization for every provider (including ones
+        // added later). When OFF, a full context still surfaces the exhausted
+        // prompt so the user can compact manually or start a new session.
+        if !AutoCompactSettings.enabled {
+            if verdict == .needsCompact { verdict = .exhausted }
+        } else if result == .ok,
+                  ContextPolicy.turnBudgetExceeded(agentLoopTurns: m.agentLoopTurns, line: turnLine) {
             verdict = .needsCompact
             logger.info("[TurnBudget] site=\(site) agentLoopTurns=\(m.agentLoopTurns) messages=\(m.messageCount) line=\(turnLine) → needsCompact")
         }
@@ -332,6 +343,7 @@ extension AIChatViewModel {
     /// False for the exhausted-only tiers (windows under 64K), where a model
     /// summary never runs automatically and the ladder may collapse at once.
     func contextPolicyAllowsAutoCompact() -> Bool {
+        guard AutoCompactSettings.enabled else { return false }
         guard let policy = currentContextPolicy()?.policy else { return false }
         return !policy.exhaustedOnly && policy.compactThreshold > 0
     }

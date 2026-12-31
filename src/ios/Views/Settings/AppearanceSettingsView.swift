@@ -237,8 +237,12 @@ struct AppearanceSettingsView: View {
     /// task. Read by ChatSendButton through `StopConfirmPolicy.settingsKey`;
     /// [T-stop-mode-longpress] OFF by default, also set from the stop button's long-press.
     @AppStorage(StopConfirmPolicy.settingsKey) private var confirmBeforeStopping: Bool = StopConfirmPolicy.defaultValue
-    // [FIX-261106-06] The only way back from "Compact & Enable Auto-Compact".
-    @AppStorage(AIChatViewModel.autoCompactKey) private var autoCompact: Bool = false
+    // [T-global-auto-compact] Master switch + free-form token/round thresholds.
+    // Stored globally so every provider and model (including ones added later)
+    // inherits these values immediately; per-model overrides still win.
+    @AppStorage(AutoCompactSettings.enabledKey) private var autoCompact: Bool = AutoCompactSettings.enabled
+    @AppStorage(AutoCompactSettings.tokenLineKey) private var autoCompactTokenLine: Int = AutoCompactSettings.defaultTokenLine
+    @AppStorage(AutoCompactSettings.turnLineKey) private var autoCompactTurnLine: Int = AutoCompactSettings.defaultTurnLine
     /// [T-thinking-auto-expand-toggle] When true (default, historical
     /// behavior) a NEW streaming thinking block auto-expands while reasoning
     /// streams. When false it stays collapsed until tapped. Read at
@@ -452,10 +456,28 @@ struct AppearanceSettingsView: View {
 
             Section {
                 Toggle(AppLocalized("Auto-Compact"), isOn: $autoCompact)
+                if autoCompact {
+                    HStack {
+                        Text(AppLocalized("Token Compact Line"))
+                        Spacer()
+                        TextField("0", value: $autoCompactTokenLine, format: .number)
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 110)
+                    }
+                    HStack {
+                        Text(AppLocalized("Turn Compact Line"))
+                        Spacer()
+                        TextField("90", value: $autoCompactTurnLine, format: .number)
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 110)
+                    }
+                }
             } header: {
                 Text("Context")
             } footer: {
-                Text("When a chat nears its model's context limit, compact older messages into a summary and send without asking. Off by default: Minis asks first. The \"Compact & Enable Auto-Compact\" button turns this on.")
+                Text(AppLocalized("Global auto-compact settings apply to every provider and model, including ones added later. Token line 0 follows the context-window policy; turn line 0 disables round-based compaction. Per-model values in Provider Details override these defaults."))
             }
 
             Section {
