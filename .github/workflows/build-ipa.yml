@@ -285,7 +285,7 @@ jobs:
             deps/libs
             deps/include
             deps/resources
-          key: deps-${{ runner.os }}-${{ hashFiles('deps/build_lame.sh','deps/build_ffmpeg.sh','deps/build_ish.sh','deps/prepare_alpine_rootfs.sh','deps/apply_patch.sh','deps/build_rclone_ios.sh','deps/rclone-mobile/go.mod') }}
+          key: deps-${{ runner.os }}-${{ hashFiles('deps/build_lame.sh','deps/build_ffmpeg.sh','deps/build_ish.sh','deps/build_rclone_ios.sh','deps/rclone-mobile/go.mod') }}
 
       - name: Install libarchive (deps cache miss only)
         run: |
@@ -314,6 +314,26 @@ jobs:
 
       - name: Build Alpine rootfs
         run: test -f deps/resources/alpine-rootfs.zip || ./deps/prepare_alpine_rootfs.sh
+
+      # [T-codex-apply-patch] Inject the apply_patch executor into the cached
+      # rootfs zip without invalidating the native deps cache (which would
+      # force a 30+ min source build of libarchive on Intel macOS runners).
+      - name: Inject apply_patch into cached rootfs
+        run: |
+          set -euo pipefail
+          TMP="$(mktemp -d)"
+          unzip -q deps/resources/alpine-rootfs.zip -d "$TMP"
+          TARGET="$TMP/alpine-rootfs/data/usr/local/bin"
+          if [ ! -d "$TARGET" ]; then
+            echo "cached rootfs missing $TARGET" >&2
+            exit 1
+          fi
+          cp deps/apply_patch.sh "$TARGET/apply_patch"
+          chmod 755 "$TARGET/apply_patch"
+          rm -f deps/resources/alpine-rootfs.zip
+          (cd "$TMP" && zip -q -r "$GITHUB_WORKSPACE/deps/resources/alpine-rootfs.zip" alpine-rootfs)
+          rm -rf "$TMP"
+          echo "apply_patch injected into cached rootfs"
 
       - name: Build rclone
         run: test -d deps/frameworks/Rclone.xcframework || ./deps/build_rclone_ios.sh
