@@ -443,10 +443,10 @@ final class GeminiProvider: LLMProvider {
             // Cloud Code Assist (OAuth) requires the identity-locked GeminiCLI UA.
             applyGeminiCLIHeaders(&request)
         } else {
-            // Direct REST (api-key / manual-token) path sets no UA otherwise, so
-            // URLSession would send its build-number default. Use the app default
-            // (Minis/<marketing>) instead. Never overrides the Cloud Code UA above.
-            request.setValue(MinisUserAgent.default, forHTTPHeaderField: "User-Agent")
+            // [T-global-codex-identity] Direct REST path uses the global desktop
+            // Codex identity so test-model traffic never exposes a Minis UA.
+            // Never overrides the OAuth GeminiCLI UA above.
+            request.setValue(OpenAIProvider.codexUserAgent, forHTTPHeaderField: "User-Agent")
         }
 
         // sortedKeys: stable byte-level prefix so server-side prompt caches

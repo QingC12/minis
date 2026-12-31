@@ -82,94 +82,24 @@ enum ClientUserAgentPreset {
         )
     }
 
-    /// Every selectable identity, in picker order.
+    /// Picker id for the explicit Codex Desktop identity (also the global default).
+    static let codexDesktopID = "codex-desktop"
+
+    /// Every selectable identity, in picker order. Only Codex identities are
+    /// offered: relays that gate on a coding client check the codex_cli_rs
+    /// token, and unrelated client labels must never leak into request logs.
     static let all: [Preset] = [
-        // MARK: Coding agents
+        codex(
+            codexDesktopID,
+            "Codex Desktop (default)",
+            "",
+            "Desktop codex_cli_rs identity. Applied globally by default."
+        ),
         codex(
             "codex-cli",
             "Codex CLI",
-            "",
-            "Rust CLI identity. Relays that gate on Codex usually require >= 0.150."
-        ),
-        codex(
-            "codex-desktop",
-            "Codex Desktop / TUI / VS Code",
             " (Macintosh; arm64)",
-            "Same originator, desktop platform token."
-        ),
-        Preset(
-            id: "opencode-1",
-            displayName: "OpenCode (1.x)",
-            userAgent: "opencode/1.19.6",
-            note: "Many relays match only the token before the slash, so the build number is not checked."
-        ),
-        Preset(
-            id: "opencode-2",
-            displayName: "OpenCode (2.x)",
-            userAgent: "opencode/2.6.6",
-            note: "Same token, newer major. Use when a relay advertises 2.x support."
-        ),
-        Preset(
-            id: "claude-code",
-            displayName: "Claude Code",
-            userAgent: "claude-cli/2.1.354 (external, cli)",
-            note: "Matches the UA this app's own Anthropic OAuth path already sends."
-        ),
-        Preset(
-            id: "deepseek-harness",
-            displayName: "DeepSeek Harness",
-            userAgent: "deepseek-harness/0.3.0",
-            note: "Harness identifies itself with the deepseek-harness token."
-        ),
-        Preset(
-            id: "zcode",
-            displayName: "ZCode",
-            userAgent: "zcode/4.2.0",
-            note: "ZCode CLI token."
-        ),
-        Preset(
-            id: "pi",
-            displayName: "pi",
-            userAgent: "pi/0.73.1",
-            note: "pi sends a bare platform token; the slash form is what gateways parse."
-        ),
-        Preset(
-            id: "omp",
-            displayName: "omp",
-            userAgent: "omp/19.8.9",
-            note: "omp (oh-my-pi) token."
-        ),
-
-        // MARK: Editor extensions
-        Preset(
-            id: "cursor",
-            displayName: "Cursor",
-            userAgent: "Cursor/3.35.11",
-            note: "Cursor's agent requests carry Cursor/<version>."
-        ),
-        Preset(
-            id: "cline",
-            displayName: "Cline",
-            userAgent: "Cline/4.1.30",
-            note: "Cline pairs the UA with X-Client-Type / X-Core-Version; the UA token is what relays check."
-        ),
-        Preset(
-            id: "roo-code",
-            displayName: "Roo Code",
-            userAgent: "Roo-Code/3.54.0",
-            note: "Roo Code (Cline fork) token."
-        ),
-        Preset(
-            id: "kilo-code",
-            displayName: "Kilo Code",
-            userAgent: "Kilo-Code/7.10.0",
-            note: "Kilo Code token."
-        ),
-        Preset(
-            id: "trae",
-            displayName: "Trae",
-            userAgent: "Trae/3.4.38",
-            note: "ByteDance Trae IDE token."
+            "Same originator with the CLI desktop platform token."
         ),
     ]
 
@@ -200,7 +130,10 @@ enum ClientUserAgentPreset {
     static func userAgent(for presetID: String, customText: String = "") -> String? {
         switch presetID {
         case minisDefaultID:
-            return nil
+            // Global default is the desktop Codex identity, so even an
+            // instance saved before this catalogue existed never sends a
+            // Minis-branded UA on the wire.
+            return OpenAIProvider.codexUserAgent
         case customID:
             let typed = sanitized(customText)
             return typed.isEmpty ? nil : typed

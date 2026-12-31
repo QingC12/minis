@@ -218,11 +218,24 @@ extension AIChatView {
             DeepLinkRouter.handle(url: url, shareCoordinator: shareCoordinator)
             return .handled
         }
-        // [T-minisurl-wrong-active-session] Scope to THIS chat's session: the
-        // tapped link lives in this view's message list, so its owner is
+        // [T-minisurl-wrong-active-session] Scope to THIS chat's session first:
+        // the tapped link lives in this view's message list, so its owner is
         // vm.sessionId regardless of what any concurrent background session
         // did to the frontmost pointer.
-        if let fileURL = resolveMinisFileURL(url: url, sessionId: vm.sessionId) {
+        // [T-blue-link-mounted-session-fallback] Switching provider/model
+        // mid-chat can leave the iSH bind mount on fsSessionId while
+        // vm.sessionId stays the chat's own id; the agent writes
+        // /var/minis/workspace/<file> into the mounted bucket, so resolving
+        // only by vm.sessionId surfaces "File Not Found" even though the file
+        // exists in the local workspace. Fall back to the currently mounted
+        // session when it differs from this view's session.
+        var fileURL = resolveMinisFileURL(url: url, sessionId: vm.sessionId)
+        if fileURL == nil,
+           let mountedSid = ISHExecutionCoordinator.mountedSessionIdSnapshot,
+           mountedSid != vm.sessionId {
+            fileURL = resolveMinisFileURL(url: url, sessionId: mountedSid)
+        }
+        if let fileURL = fileURL {
             let ext = url.pathExtension.lowercased()
             // [T-minis-folder-link] A trailing slash marks a folder whatever
             // its name looks like (a folder called `site.html/` is still one).

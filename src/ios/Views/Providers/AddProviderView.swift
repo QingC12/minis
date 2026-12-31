@@ -205,7 +205,9 @@ struct AddProviderView: View {
     /// answers `client_not_allowed` accepts only those fingerprints); the
     /// stored value is still the plain UA string, so nothing downstream — or
     /// in the config / sync schema — had to change.
-    @State private var selectedUserAgentPresetID = ClientUserAgentPreset.minisDefaultID
+    /// [T-global-codex-identity] New providers default to the desktop Codex
+    /// identity so test-model traffic never sends a Minis-branded UA.
+    @State private var selectedUserAgentPresetID = ClientUserAgentPreset.codexDesktopID
     /// Only used when the picker sits on "Custom…".
     @State private var customUserAgentInput = ""
     @State private var useResponsesAPI = false
@@ -278,7 +280,7 @@ struct AddProviderView: View {
 
     // MARK: - Client User-Agent (whitelist masquerade)
 
-    /// The UA this instance will send; `nil` = leave the Minis default.
+    /// The UA this instance will send; `nil` = inherit the global Codex default.
     private var resolvedUserAgent: String? {
         ClientUserAgentPreset.userAgent(for: selectedUserAgentPresetID, customText: customUserAgentInput)
     }
@@ -303,7 +305,7 @@ struct AddProviderView: View {
     private var clientUserAgentSection: some View {
         Section {
             Picker("Client identity", selection: $selectedUserAgentPresetID) {
-                Text("Minis default").tag(ClientUserAgentPreset.minisDefaultID)
+                Text("Global default (Codex Desktop)").tag(ClientUserAgentPreset.minisDefaultID)
                 ForEach(ClientUserAgentPreset.all) { preset in
                     Text(preset.displayName).tag(preset.id)
                 }

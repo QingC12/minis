@@ -188,12 +188,15 @@ enum LLMProviderFactory {
             }
             return provider
         }
-        // Otherwise inject the app default UA so outbound requests carry the
-        // marketing version (Minis/1.10 …) instead of URLSession's build-number
-        // default (Minis/1 CFNetwork/… Darwin/…). Don't clobber a UA another
-        // builder already set (e.g. some future provider-specific UA).
+        // [T-global-codex-identity] Global fallback: every provider/model,
+        // including newly added ones, sends the desktop Codex UA (+ Originator)
+        // rather than a Minis-branded UA. Don't clobber a UA another builder
+        // already set.
         if provider.extraHeaders["User-Agent"] == nil {
-            provider.extraHeaders["User-Agent"] = MinisUserAgent.default
+            provider.extraHeaders["User-Agent"] = OpenAIProvider.codexUserAgent
+        }
+        if provider.extraHeaders["Originator"] == nil {
+            provider.extraHeaders["Originator"] = "codex_cli_rs"
         }
         return provider
     }
@@ -216,7 +219,7 @@ enum LLMProviderFactory {
             // SDK (which sets no UA itself) doesn't fall back to URLSession's
             // build-number default. OAuth branches below keep nil so the
             // claude-cli UA set in OAuthURLProtocol is preserved.
-            return AnthropicProvider(apiKey: key, model: model, basePath: customBase, appendV1Suffix: appendV1, customUserAgent: ua ?? MinisUserAgent.default, networkTag: netTag)
+            return AnthropicProvider(apiKey: key, model: model, basePath: customBase, appendV1Suffix: appendV1, customUserAgent: ua ?? OpenAIProvider.codexUserAgent, networkTag: netTag)
         case .oauth:
             if let manualToken = ProviderKeychainHelper.loadOAuthString(instanceId: instance.id, account: "manual-oauth-token") {
                 return AnthropicProvider(manualToken: manualToken, model: model, basePath: customBase, appendV1Suffix: appendV1, customUserAgent: ua, networkTag: netTag)

@@ -1,6 +1,14 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Global default (Codex Desktop)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Global default (Codex Desktop)" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "全局默认（Codex 桌面版）" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "全域預設（Codex 桌面版）" } }
+      }
+    },
     "Token Compact Line" : {
       "extractionState" : "manual",
       "localizations" : {

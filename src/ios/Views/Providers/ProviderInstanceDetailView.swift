@@ -726,7 +726,7 @@ struct ProviderInstanceDetailView: View {
                                         : ClientUserAgentPreset.selectionID(forStoredUserAgent: instance.customUserAgent) },
                 set: { picked in applyUserAgentSelection(picked, instance: instance) }
             )) {
-                Text(AppLocalized("Minis default")).tag(ClientUserAgentPreset.minisDefaultID)
+                Text(AppLocalized("Global default (Codex Desktop)")).tag(ClientUserAgentPreset.minisDefaultID)
                 ForEach(ClientUserAgentPreset.all) { preset in
                     Text(preset.displayName).tag(preset.id)
                 }
