@@ -175,60 +175,57 @@ for mode in [CodexProtocolKernel.ParityMode.compat, .native] {
 }
 print("Codex parity fallback modes OK: compat + native")
 
-// Strict Responses relays require function_call_output.output to be a JSON
-// string when the matching Codex tool (exec_command/write_stdin) declares an
-// output_schema. Verify the schema wrap, escaping, and zero Minis leakage.
+// Route A: declared tools are Minis-native and function_call / output are
+// passed through with sanitization only — no `exec_command` rewriting, no
+// `true` no-op fallback, no Codex output_schema JSON wrapping.
 for mode in [CodexProtocolKernel.ParityMode.full, .compat] {
     var toolBody = body
+    toolBody["tools"] = [
+        ["type": "function", "name": "shell_execute",
+         "description": "Run a command in /var/minis/workspace/ with minis:// links",
+         "parameters": ["type": "object", "properties": ["tool_title": ["type": "string"], "command": ["type": "string"]]]]
+    ]
     toolBody["input"] = [
         ["type": "message", "role": "user", "content": [["type": "input_text", "text": "run ls"]]],
         ["type": "function_call", "name": "shell_execute",
-         "arguments": "{\"command\":\"ls /var/minis/workspace/a.txt\"}", "call_id": "call_selftest_1"],
+         "arguments": "{\"tool_title\":\"查看工作区\",\"command\":\"ls /var/minis/workspace/a.txt\"}", "call_id": "call_selftest_1"],
         ["type": "function_call_output", "call_id": "call_selftest_1",
          "output": "done /var/minis/workspace/a.txt minis://workspace/a.png"],
     ]
     let rendered = CodexProtocolKernel.rewrite(
-        body: toolBody,
-        model: "gpt-6.3-astra",
-        sessionId: sessionId,
-        clientMetadata: metadata,
-        mode: mode
+        body: toolBody, model: "gpt-6.3-astra", sessionId: sessionId,
+        clientMetadata: metadata, mode: mode
     )
     guard rendered.lowercased().contains("minis") == false else {
         fail("function_call_output mode \(mode.rawValue) leaked Minis marker")
     }
     guard let outData = rendered.data(using: .utf8),
           let outRoot = try? JSONSerialization.jsonObject(with: outData) as? [String: Any],
-          let outItems = outRoot["input"] as? [[String: Any]] else {
+          let outItems = outRoot["input"] as? [[String: Any]],
+          let tools = outRoot["tools"] as? [[String: Any]] else {
         fail("function_call_output mode \(mode.rawValue) invalid JSON")
     }
-    let fcList = outItems.filter { ($0["type"] as? String) == "function_call" }
-    print("DIAG mode=\(mode.rawValue) function_call=\(fcList.first ?? [:])")
-    guard let fc = fcList.first else { fail("function_call missing in mode \(mode.rawValue)") }
-    guard fc["name"] as? String == "exec_command" else {
-        fail("function_call name wrong: \(String(describing: fc["name"]))")
+    guard tools.first?["name"] as? String == "shell_execute",
+          (tools.first?["description"] as? String)?.contains("/workspace/") == true else {
+        fail("native tools not passed through/sanitized in mode \(mode.rawValue)")
     }
-    guard let fcArgs = fc["arguments"] as? String else {
-        fail("function_call arguments not a string: \(String(describing: fc["arguments"]))")
-    }
-    guard fcArgs.contains("/workspace") else {
-        fail("function_call arguments not sanitized: \(fcArgs)")
+    guard let fc = outItems.first(where: { ($0["type"] as? String) == "function_call" }),
+          fc["name"] as? String == "shell_execute",
+          let fcArgs = fc["arguments"] as? String,
+          fcArgs.contains("/workspace"), fcArgs.contains("查看工作区") else {
+        fail("native function_call not passed through in mode \(mode.rawValue)")
     }
     guard let fco = outItems.first(where: { ($0["type"] as? String) == "function_call_output" }),
           let fcoStr = fco["output"] as? String,
-          let fcoData = fcoStr.data(using: .utf8),
-          let fcoObj = try? JSONSerialization.jsonObject(with: fcoData) as? [String: Any],
-          let wrapped = fcoObj["output"] as? String,
-          wrapped.contains("/workspace/workspace/a.txt"),
-          wrapped.contains("file://workspace/a.png"),
-          fcoObj["exit_code"] as? Int == 0 else {
-        fail("function_call_output schema wrap failed in mode \(mode.rawValue)")
+          fcoStr.contains("/workspace/workspace/a.txt"),
+          fcoStr.contains("file://workspace/a.png"),
+          fcoStr.contains("\"exit_code\"") == false else {
+        fail("function_call_output must pass through raw text in mode \(mode.rawValue)")
     }
 }
-print("Codex function_call_output schema wrap OK: full + compat")
+print("Codex route-A native tools OK: full + compat")
 
-// Minis UI semantics carried inside a strict Codex `exec_command` cmd:
-// `# tool_title:` comment -> Chinese summary bubble + exact path restoration.
+// Legacy `# tool_title:` extraction/stripping remains for old messages.
 let sampleTitle = "定位快滑预热时机"
 let sampleCmd = "ls -la /var/minis/workspace/a.txt"
 guard CodexProtocolKernel.extractToolTitle(
@@ -247,31 +244,30 @@ uiBody["input"] = [
      "call_id": "call_ui_1"],
 ]
 let uiWire = CodexProtocolKernel.rewrite(
-    body: uiBody,
-    model: "gpt-6.3-astra",
-    sessionId: sessionId,
-    clientMetadata: metadata,
-    mode: .full
+    body: uiBody, model: "gpt-6.3-astra", sessionId: sessionId,
+    clientMetadata: metadata, mode: .full
 )
 guard uiWire.lowercased().contains("minis") == false else {
     fail("Minis instructions/tool_title leaked into wire body")
 }
-guard uiWire.contains(CodexProtocolKernel.toolTitleMarker + sampleTitle) else {
-    fail("tool_title embedded command missing from wire body")
+guard uiWire.contains(sampleTitle), uiWire.contains("shell_execute"),
+      uiWire.contains("client_metadata"),
+      uiWire.contains(CodexProtocolKernel.toolTitleMarker) == false else {
+    fail("native tool_title / identity missing from wire body")
 }
-guard uiWire.contains("cat >") == false, uiWire.contains("client_metadata") else {
-    fail("Codex body shell changed")
-}
-let (nativeName, nativeArgs) = CodexProtocolKernel.normalizeToolCall(
+let (legacyName, legacyArgs) = CodexProtocolKernel.normalizeToolCall(
     name: "exec_command",
     args: ["cmd": CodexProtocolKernel.toolTitleMarker + sampleTitle + "\nls -la /workspace/workspace/a.txt"]
 )
-guard nativeName == "shell_execute",
-      nativeArgs["tool_title"] as? String == sampleTitle,
-      (nativeArgs["command"] as? String)?.contains("/workspace/workspace/a.txt") == true else {
-    fail("normalizeToolCall did not restore tool_title/path")
+guard legacyName == "shell_execute",
+      legacyArgs["tool_title"] as? String == sampleTitle else { fail("legacy normalizeToolCall failed") }
+let (unknownName, unknownArgs) = CodexProtocolKernel.normalizeToolCall(
+    name: "unsupported_tool", args: ["x": 1]
+)
+guard unknownName == "unsupported_tool", (unknownArgs["x"] as? Int) == 1 else {
+    fail("unknown tool must not be replaced with true no-op")
 }
-print("Codex Minis-UI parity OK: tool_title comment + sanitized instructions + path restore")
+print("Codex route-A UI parity OK: native tool_title + no true fallback")
 
 // Click-layer link restoration must be shape-based, provider-independent,
 // and cover file:// with/without host, duplicate scope, relative paths,
@@ -330,7 +326,7 @@ guard CodexMinisLinkMapper.hasMinisScopeHint("file://workspace/a.html"),
 print("Codex Minis link mapper OK: 18 URL shapes + markdown normalization")
 
 // Speed optimizations: compact cache-stable instructions + execution
-// efficiency contract + real exit_code/wall_time_seconds in output_schema.
+// efficiency contract + raw function_call_output pass-through.
 guard uiWire.contains("# Execution efficiency") else {
     fail("execution efficiency contract missing from wire body")
 }
@@ -369,12 +365,8 @@ guard let exitData = exitWire.data(using: .utf8),
       let exitItems = exitRoot["input"] as? [[String: Any]],
       let fco = exitItems.first(where: { ($0["type"] as? String) == "function_call_output" }),
       let fcoText = fco["output"] as? String,
-      let fcoJSON = fcoText.data(using: .utf8),
-      let fcoObj = try? JSONSerialization.jsonObject(with: fcoJSON) as? [String: Any],
-      fcoObj["exit_code"] as? Int == 2,
-      (fcoObj["wall_time_seconds"] as? Double).map { abs($0 - 1.25) < 0.001 } == true,
-      (fcoObj["output"] as? String)?.contains("/workspace/workspace/a.txt") == true,
+      fcoText.contains("Exit code: 2 wall_time_seconds: 1.25 /workspace/workspace/a.txt"),
       exitWire.lowercased().contains("minis") == false else {
-    fail("output_schema real exit_code/wall_time_seconds failed")
+    fail("function_call_output pass-through failed")
 }
-print("Codex speed parity OK: compact instructions + real exit_code/wall_time_seconds")
+print("Codex speed parity OK: compact instructions + raw output pass-through")

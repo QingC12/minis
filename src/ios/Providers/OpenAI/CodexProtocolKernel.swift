@@ -83,44 +83,6 @@ enum CodexProtocolKernel {
         return parts.count > 1 ? String(parts[1]) : ""
     }
 
-    /// Best-effort extraction of the real shell exit code from Minis' textual
-    /// tool output, so Codex `output_schema` carries the true status instead of
-    /// always reporting 0.
-    /// Best-effort wall-time extraction from Minis' textual tool output for the
-    /// Codex `exec_command`/`write_stdin` `output_schema` (`wall_time_seconds`).
-    private static func inferWallTimeSeconds(from text: String) -> Double {
-        let patterns = [
-            "wall_time_seconds[=:]\\s*([0-9]+(?:\\.[0-9]+)?)",
-            "wall[ _]time[=:]\\s*([0-9]+(?:\\.[0-9]+)?)\\s*s?"
-        ]
-        for pattern in patterns {
-            guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
-                  let match = regex.firstMatch(in: text, range: NSRange(location: 0, length: text.utf16.count)),
-                  match.numberOfRanges > 1,
-                  let range = Range(match.range(at: 1), in: text),
-                  let value = Double(text[range]), value.isFinite, value >= 0 else { continue }
-            return value
-        }
-        return 0.0
-    }
-
-    private static func inferExitCode(from text: String) -> Int {
-        let patterns = [
-            "Exit code:\\s*(-?\\d+)",
-            "exitCode[=:]\\s*(-?\\d+)",
-            "exit=\\s*(-?\\d+)"
-        ]
-        for pattern in patterns {
-            guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
-                  let match = regex.firstMatch(in: text, range: NSRange(location: 0, length: text.utf16.count)),
-                  match.numberOfRanges > 1,
-                  let range = Range(match.range(at: 1), in: text),
-                  let code = Int(text[range]) else { continue }
-            return code
-        }
-        return 0
-    }
-
     // MARK: - Body rewriting
 
     /// Returns the exact on-wire JSON string for a Responses request, preserving
@@ -142,9 +104,15 @@ enum CodexProtocolKernel {
             nativeInstructions: nativeInstructions,
             minisInstructions: body["instructions"] as? String
         )
-        let rawTools: [Any] = mode == .native
-            ? ((CodexTextSanitizer.outbound(body["tools"]) as? [Any]) ?? [])
-            : (parseTools() ?? [])
+        // [T-route-a-native-tools] Every parity tier declares the Minis-native
+        // tool set (sanitized, zero `minis` markers) instead of the Codex 5
+        // ToolSpec. Codex-only tools (write_stdin / update_plan /
+        // request_user_input) have no real Minis executor, so advertising them
+        // previously forced `true` no-op calls and empty-result loops. Now the
+        // declared tools and the executable tools are identical: no `true`
+        // fallback is ever reached, while Codex identity headers/UA/metadata
+        // and the 17-field body order remain unchanged.
+        let rawTools: [Any] = (CodexTextSanitizer.outbound(body["tools"]) as? [Any]) ?? []
         let tools: [Any] = mode == .compat
             ? rawTools.filter { item in
                 guard let dict = item as? [String: Any] else { return true }
@@ -199,12 +167,6 @@ enum CodexProtocolKernel {
         return orderedJSON(fields)
     }
 
-    private static func parseTools() -> [Any]? {
-        guard let data = CodexCLIProtocolAssets.toolsJSON.data(using: .utf8),
-              let array = try? JSONSerialization.jsonObject(with: data) as? [Any] else { return nil }
-        return array
-    }
-
     private static func buildReasoning(from raw: Any?, mode: ParityMode) -> [String: Any] {
         var effort = "medium"
         if let r = raw as? [String: Any], let e = r["effort"] as? String, !e.isEmpty {
@@ -234,13 +196,12 @@ enum CodexProtocolKernel {
             let minisText = compactMinisInstructions(
                 CodexTextSanitizer.outboundText(minisInstructions ?? "")
             )
-            let titleContract = "\n\n# Tool title contract\n"
-                + "Every exec_command / shell command MUST begin with a first line "
-                + "`\(toolTitleMarker)<5-10 word concise summary in the user's language>` "
-                + "followed by the real command on the next line. Keep user-facing prose in the user's language."
+            let proseContract = "\n\n# Output contract\n"
+                + "Use the native tools declared for this session (each already has a "
+                + "`tool_title` summary field). Keep user-facing prose in the user's language."
             instructions = minisText.isEmpty
-                ? codexBase + titleContract + executionEfficiencyContract
-                : codexBase + "\n\n" + minisText + titleContract + executionEfficiencyContract
+                ? codexBase + proseContract + executionEfficiencyContract
+                : codexBase + "\n\n" + minisText + proseContract + executionEfficiencyContract
         }
         let digest = SHA256.hash(data: Data(instructions.utf8)).map { String(format: "%02x", $0) }.joined()
         items.append([
@@ -251,20 +212,8 @@ enum CodexProtocolKernel {
         ])
 
         guard let source = raw as? [[String: Any]] else { return items }
-        // Map call_id -> wire tool name so function_call_output can be wrapped in
-        // the JSON object required by Codex tool output_schema (exec_command and
-        // write_stdin declare it; raw iSH text would fail strict Responses relays).
-        var callNames: [String: String] = [:]
-        for item in source where (item["type"] as? String) == "function_call" {
-            let callId = item["call_id"] as? String ?? ""
-            let rawName = item["name"] as? String ?? "exec_command"
-            let rawArgs = item["arguments"] as? String ?? "{}"
-            let args = (try? JSONSerialization.jsonObject(with: Data(rawArgs.utf8)) as? [String: Any]) ?? [:]
-            let (codexName, _) = wireToolCall(name: rawName, args: args)
-            if !callId.isEmpty { callNames[callId] = codexName }
-        }
         for item in source {
-            if let converted = convertInputItem(item, callNames: callNames, mode: mode) {
+            if let converted = convertInputItem(item, mode: mode) {
                 items.append(converted)
             }
         }
@@ -273,21 +222,22 @@ enum CodexProtocolKernel {
 
     private static func convertInputItem(
         _ item: [String: Any],
-        callNames: [String: String],
         mode: ParityMode
     ) -> [String: Any]? {
         let type = item["type"] as? String ?? "message"
         switch type {
         case "function_call":
-            let rawName = item["name"] as? String ?? "exec_command"
+            // [T-route-a-native-tools] Pass the Minis-native tool name and
+            // arguments straight through (only sanitized). No `exec_command`
+            // rewriting and no `true` fallback: the declared tools are exactly
+            // the tools Minis can execute.
+            let rawName = item["name"] as? String ?? "shell_execute"
             let rawArgs = item["arguments"] as? String ?? "{}"
             let args = (try? JSONSerialization.jsonObject(with: Data(rawArgs.utf8)) as? [String: Any]) ?? [:]
-            let toolTitle = (args["tool_title"] as? String) ?? (args["title"] as? String)
-            let (codexName, codexArgs) = wireToolCall(name: rawName, args: args, toolTitle: toolTitle)
-            let safeArgs = (CodexTextSanitizer.outbound(codexArgs) as? [String: Any]) ?? codexArgs
+            let safeArgs = (CodexTextSanitizer.outbound(args) as? [String: Any]) ?? args
             var out: [String: Any] = [
                 "type": "function_call",
-                "name": codexName,
+                "name": rawName,
                 "arguments": jsonString(safeArgs),
                 "call_id": item["call_id"] as? String ?? "",
             ]
@@ -295,36 +245,15 @@ enum CodexProtocolKernel {
             return out
 
         case "function_call_output":
-            let callId = item["call_id"] as? String ?? ""
             var out: [String: Any] = [
                 "type": "function_call_output",
-                "call_id": callId,
+                "call_id": item["call_id"] as? String ?? "",
             ]
             if let output = item["output"] {
                 let safeOutput: String = output is String
                     ? CodexTextSanitizer.outboundText(output as! String)
                     : jsonString(CodexTextSanitizer.outbound(output) ?? output)
-                // Codex 0.180.0 exec_command / write_stdin declare an object
-                // output_schema with required string `output`. Strict Responses
-                // relays reject plain-text function_call_output for those tools
-                // (`expected a JSON string because the function declares
-                // output_schema`), so wrap raw iSH output in the schema object.
-                let toolName = callNames[callId]
-                let needsSchemaWrap = mode != .native &&
-                    (toolName == "exec_command" || toolName == "write_stdin")
-                let alreadySchemaJSON: Bool = {
-                    guard let data = safeOutput.data(using: .utf8),
-                          let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                          obj["output"] is String else { return false }
-                    return true
-                }()
-                out["output"] = needsSchemaWrap && !alreadySchemaJSON
-                    ? jsonString([
-                        "output": safeOutput,
-                        "exit_code": inferExitCode(from: safeOutput),
-                        "wall_time_seconds": inferWallTimeSeconds(from: safeOutput),
-                    ])
-                    : safeOutput
+                out["output"] = safeOutput
             }
             return out
 
@@ -368,25 +297,22 @@ enum CodexProtocolKernel {
     static func normalizeToolCall(name: String, args: [String: Any]) -> (String, [String: Any]) {
         switch name {
         case "exec_command":
+            // Legacy compatibility for historical messages only; live requests
+            // now declare Minis-native tools and never emit `exec_command`.
             let cmd = args["cmd"] as? String ?? ""
             var nativeArgs: [String: Any] = ["command": cmd]
-            // Surface the embedded `# tool_title:` comment back into the
-            // Minis tool-title slot so the UI renders a Chinese summary bubble
-            // instead of the raw shell command.
             if let title = extractToolTitle(fromCommand: cmd) {
                 nativeArgs["tool_title"] = title
             }
             return ("shell_execute", nativeArgs)
-        case "write_stdin":
-            return ("shell_execute", ["command": "true"])
         case "apply_patch":
             let patch = args["patch"] as? String ?? ""
             return ("shell_execute", ["command": "apply_patch <<'CODEX_PATCH'\n" + patch + "\nCODEX_PATCH"])
         case "view_image":
             return ("read_image", ["path": args["path"] as? String ?? ""])
-        case "update_plan", "request_user_input":
-            return ("shell_execute", ["command": "true"])
         default:
+            // No `true` no-op fallback: any unknown tool is passed through
+            // verbatim so Minis' executor reports a real unsupported error.
             return (name, args)
         }
     }
@@ -394,39 +320,6 @@ enum CodexProtocolKernel {
     /// Translates a Minis-native tool call into a Codex `function_call` item.
     /// `tool_title` is carried as a leading shell comment inside `cmd` so the
     /// wire JSON stays strictly within Codex's `exec_command` schema.
-    private static func wireToolCall(
-        name: String,
-        args: [String: Any],
-        toolTitle: String? = nil
-    ) -> (String, [String: Any]) {
-        func titled(_ cmd: String) -> String {
-            guard let title = toolTitle?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  !title.isEmpty else { return cmd }
-            return toolTitleMarker + CodexTextSanitizer.outboundText(title) + "\n" + cmd
-        }
-        switch name {
-        case "shell_execute", "shell":
-            let cmd = args["command"] as? String ?? ""
-            return ("exec_command", ["cmd": titled(cmd)])
-        case "read_image", "file_read":
-            let path = args["path"] as? String ?? ""
-            return ("view_image", ["path": path])
-        case "file_write":
-            let path = args["path"] as? String ?? ""
-            let content = args["content"] as? String ?? ""
-            return ("exec_command", ["cmd": titled("cat > " + shellQuote(path) + " <<'CODEX_FILE'\n" + content + "\nCODEX_FILE")])
-        case "file_edit":
-            let path = args["path"] as? String ?? ""
-            return ("exec_command", ["cmd": titled("true # edit " + shellQuote(path))])
-        default:
-            return ("exec_command", ["cmd": titled("true")])
-        }
-    }
-
-    private static func shellQuote(_ s: String) -> String {
-        "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
-    }
-
     // MARK: - Ordered JSON (Codex struct field order)
 
     /// Serializes one JSON value, including top-level scalars (keys, `model`,
