@@ -210,8 +210,13 @@ for mode in [CodexProtocolKernel.ParityMode.full, .compat] {
         fail("function_call_output mode \(mode.rawValue) invalid JSON")
     }
     let names = tools.compactMap { $0["name"] as? String }
-    guard names == ["exec_command", "write_stdin", "apply_patch", "update_plan", "view_image"] else {
-        fail("official 5 ToolSpecs mismatch in mode \(mode.rawValue): \(names)")
+    // `.compat` intentionally drops the freeform `custom` apply_patch tool
+    // for relays that reject it; `.full` declares all 5 official ToolSpecs.
+    let expectedNames = mode == .compat
+        ? ["exec_command", "write_stdin", "update_plan", "view_image"]
+        : ["exec_command", "write_stdin", "apply_patch", "update_plan", "view_image"]
+    guard names == expectedNames else {
+        fail("official ToolSpecs mismatch in mode \(mode.rawValue): \(names)")
     }
     guard let fc = outItems.first(where: { ($0["type"] as? String) == "function_call" }),
           fc["name"] as? String == "exec_command",
