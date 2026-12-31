@@ -360,7 +360,7 @@ guard CodexMinisLinkMapper.hasMinisScopeHint("file://workspace/a.html"),
 print("Codex Minis link mapper OK: 18 URL shapes + markdown normalization")
 
 // Speed optimizations: compact cache-stable instructions + execution
-// efficiency contract + raw function_call_output pass-through.
+// efficiency contract + real exit_code/wall_time_seconds schema wrap.
 guard uiWire.contains("# Execution efficiency") else {
     fail("execution efficiency contract missing from wire body")
 }
@@ -399,8 +399,13 @@ guard let exitData = exitWire.data(using: .utf8),
       let exitItems = exitRoot["input"] as? [[String: Any]],
       let fco = exitItems.first(where: { ($0["type"] as? String) == "function_call_output" }),
       let fcoText = fco["output"] as? String,
-      fcoText.contains("Exit code: 2 wall_time_seconds: 1.25 /workspace/workspace/a.txt"),
+      let schemaData = fcoText.data(using: .utf8),
+      let schemaObj = try? JSONSerialization.jsonObject(with: schemaData) as? [String: Any],
+      let schemaOut = schemaObj["output"] as? String,
+      schemaOut.contains("Exit code: 2 wall_time_seconds: 1.25 /workspace/workspace/a.txt"),
+      (schemaObj["exit_code"] as? Int) == 2,
+      (schemaObj["wall_time_seconds"] as? Double) == 1.25,
       exitWire.lowercased().contains("minis") == false else {
-    fail("function_call_output pass-through failed")
+    fail("function_call_output schema wrap failed for real exit_code/wall_time_seconds")
 }
-print("Codex speed parity OK: compact instructions + raw output pass-through")
+print("Codex speed parity OK: compact instructions + real exit_code schema wrap")
