@@ -25,15 +25,21 @@ let chatView = source("Views/Chat/AIChatView/AIChatView.swift")
 let slash = source("Agent/Chat/AIChatViewModel+SlashCommands.swift")
 let policy = source("Agent/Chat/ContextPolicy.swift")
 
-check("one key for the auto-compact setting", vm.contains("static let autoCompactKey = \"autoCompactOnThreshold\""))
+check("global auto-compact settings file owns the master switch",
+      vm.contains("static let enabledKey = \"chat.autoCompact.enabled\"")
+      && vm.contains("static let tokenLineKey = \"chat.autoCompact.tokenLine\"")
+      && vm.contains("static let turnLineKey = \"chat.autoCompact.turnLine\""))
 check("send auto-compacts and continues without prompting",
       send.contains("case .needsCompact:") && send.contains("compactAndSend()")
       && !send.contains("showCompactBeforeSendPrompt = true")
-      && vm.contains("var autoCompactSetting: Bool { UserDefaults.standard.bool(forKey: Self.autoCompactKey) }"))
-check("Settings > Appearance has the switch", appearance.contains("@AppStorage(AIChatViewModel.autoCompactKey) private var autoCompact")
-      && appearance.contains("Toggle(AppLocalized(\"Auto-Compact\"), isOn: $autoCompact)"))
-check("minis-config chat.autoCompact on the same key",
-      builtins.contains("path: \"chat.autoCompact\"") && builtins.contains("userDefaultsKey: AIChatViewModel.autoCompactKey"))
+      && vm.contains("var autoCompactSetting: Bool { AutoCompactSettings.enabled }"))
+check("Settings > Appearance has the switch and thresholds",
+      appearance.contains("@AppStorage(AutoCompactSettings.enabledKey) private var autoCompact")
+      && appearance.contains("Toggle(AppLocalized(\"Auto-Compact\"), isOn: $autoCompact)")
+      && appearance.contains("TextField(\"0\", value: $autoCompactTokenLine, format: .number)")
+      && appearance.contains("TextField(\"90\", value: $autoCompactTurnLine, format: .number)"))
+check("minis-config chat.autoCompact on the same global key",
+      builtins.contains("path: \"chat.autoCompact\"") && builtins.contains("userDefaultsKey: AutoCompactSettings.enabledKey"))
 check("Compact Above no longer says it cannot be undone",
       !chatView.contains("compacted into a summary. This cannot be undone.") && chatView.contains("choose Revert Compact."))
 check("/memory no longer claims reads are unaffected",

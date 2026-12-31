@@ -36,23 +36,19 @@ enum LLMErr: Error, Equatable {
     }
 }
 
-/// Mirrors isSegmentRetryableError AFTER this change.
+/// Mirrors isSegmentRetryableError AFTER size-only tightening.
 func isSegmentRetryable(_ e: LLMErr) -> Bool {
     switch e {
-    case .cancelled, .networkError: return false
-    case .rateLimited, .invalidAPIKey: return false      // ← the change
-    case .transientError: return false
-    default: return true
+    default: return false
     }
 }
 
-print("\n[1] Quota/auth errors no longer trigger the split path")
-// This is the waste the task describes: a 429 is not a size problem, so
-// halving the input just re-runs a dead model on smaller inputs.
+print("\n[1] Quota/auth and generic provider errors no longer trigger the split path")
+// A 429 / 502 / generic 400 is not a size problem, so halving the input only
+// multiplies failing round-trips. Only explicit context-length refusals split.
 check("rateLimited is NOT segment-retryable", isSegmentRetryable(.rateLimited), false)
 check("invalidAPIKey is NOT segment-retryable", isSegmentRetryable(.invalidAPIKey), false)
-// …while the size rejections splitting genuinely fixes still are.
-check("providerError (context too large) still splits", isSegmentRetryable(.providerError))
+check("generic providerError is NOT segment-retryable", isSegmentRetryable(.providerError), false)
 check("cancelled still never splits", isSegmentRetryable(.cancelled), false)
 
 print("\n[2] The fallback loop triggers on exactly the right errors")

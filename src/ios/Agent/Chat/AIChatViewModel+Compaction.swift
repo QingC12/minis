@@ -1131,6 +1131,10 @@ extension AIChatViewModel {
         // across compactions. `isCompacting` above makes runs non-overlapping,
         // so a plain reset here is safe.
         Self.compactFailedEntryIds.removeAll()
+        // [T-token-info-strip] Wall time of the whole compaction (including any
+        // 5xx retry) belongs in the session speed denominator, so the strip's
+        // tok/s reflects the real time this conversation spent.
+        let compactWallStart = Date()
 
         // Find the boundary UI message.
         guard let boundaryIndex = messages.firstIndex(where: { $0.id == chatMessageId }) else { return }
@@ -1520,9 +1524,14 @@ extension AIChatViewModel {
         // Log final state
         let keptUIMessages = messages.filter { !$0.isCompactedHistory && $0.role != .compactDivider && $0.role != .systemInfo }
         logger.info("[Compact] ━━━ COMPLETE ━━━")
-        // [T-token-rounds] Compaction resets the uncompressed round counter.
+        // [T-token-rounds][T-token-info-strip] Compaction resets the uncompressed
+        // round counter, accounts for its own wall time, and immediately republishes
+        // context / rounds / tokens / tok/s from the compacted state so the strip
+        // never shows a pre-compaction figure after the divider appears.
         sessionUncompressedRounds = 0
-        publishTokenInfoSummary()
+        let compactElapsed = Date().timeIntervalSince(compactWallStart)
+        if compactElapsed > 0 { sessionStreamDuration += compactElapsed }
+        publishContextUsage(liveContextTokens: measureOutboundContextTokens())
         logger.info("[Compact] Summary: \(summary.count) chars, \(historyCount) history entries compacted")
         logger.info("[Compact] UI: \(toCompactUI.count) messages compacted (grayed), \(keptUIMessages.count) active messages kept")
         logger.info("[Compact] History (Phase B): \(self.agentHistory.count) entries total (unchanged, summary synthesized via effectiveAgentHistory)")
@@ -1608,7 +1617,18 @@ extension AIChatViewModel {
                 }
             }
         }
-        return lines.joined(separator: "\n")
+        let text = lines.joined(separator: "\n")
+        // [T-compact-request-budget] A 90-turn relay conversation can expand
+        // into hundreds of kilobytes of summary input. Gateways answer oversized
+        // JSON with 502 HTML pages or 400 protocol errors, and the old code
+        // then split the request into 8 failing halves ("Retry segments 45+45").
+        // Keep the most recent tail within a fixed budget so the summary call
+        // stays a normal-sized chat request; older turns are already folded
+        // into `previousSummary` on subsequent compactions.
+        let maxChars = 180_000
+        if text.count <= maxChars { return text }
+        return "[Earlier conversation truncated to fit the compact request]\n"
+            + String(text.suffix(maxChars))
     }
 
     /// Summarize messages, automatically splitting into chunks if conversation is too large.
@@ -1631,10 +1651,11 @@ extension AIChatViewModel {
         do {
             try Task.checkCancellation()
             return try await generateCompactSummary(conversationText: conversationText, statusMsg: statusMsg)
-        } catch let error where Self.isSegmentRetryableError(error) && messages.count >= 2 && depth < 3 {
-            // [T-compact-segment-retry-any-error] Split on ANY non-network,
-            // non-cancellation failure — not just a recognised "context too
-            // large" one.
+        } catch let error where Self.isSegmentRetryableError(error) && messages.count >= 2 && depth < 2 {
+            // [T-compact-segment-retry-size-only] Split ONLY on a genuine
+            // input-too-large response. The old "split on any non-network
+            // error" policy turned every 502 HTML page / 400 protocol refusal
+            // into up to 8 doomed leaf calls ("Retry segments 45+45...").
             //
             // Why the widening: the old guard was `isContextTooLargeError`, a
             // substring match over nine hand-collected phrases ("token limit",
@@ -1662,7 +1683,7 @@ extension AIChatViewModel {
             logger.info("[Compact] Retry segments: splitting \(messages.count) messages into \(firstHalf.count) + \(secondHalf.count) (depth=\(depth)) after error: \(String(describing: error).prefix(200))")
             // Surfaced verbatim so this retry is distinguishable from a plain
             // first-pass compaction in screenshots and bug reports.
-            statusMsg.content = "Retry segments \(firstHalf.count)+\(secondHalf.count)..."
+            statusMsg.content = "Compacting in \(firstHalf.count)+\(secondHalf.count) parts..."
 
             let summary1 = try await generateCompactSummaryWithSplitting(messages: firstHalf, statusMsg: statusMsg, depth: depth + 1)
             try Task.checkCancellation()
@@ -1719,37 +1740,30 @@ extension AIChatViewModel {
         if error is CancellationError { return false }
         if let llm = error as? LLMError {
             switch llm {
-            case .cancelled, .networkError:
-                return false
-            case .rateLimited, .invalidAPIKey:
-                // [T-ios-compact-model-fallback] Quota / auth exhaustion is not
-                // a size problem, so halving the input cannot fix it — it just
-                // re-runs a dead model on smaller inputs, up to 8 leaf calls,
-                // and fails anyway. The fallback loop in generateCompactSummary
-                // has already walked every candidate by the time one of these
-                // escapes, so reaching here means there is nothing left to try.
-                return false
-            case .transientError:
-                // [T-ios-compact-no-timeout] Our stall/overall deadlines land
-                // here. Splitting is exactly the WRONG response: the halves
-                // inherit the same deadlines, so one idle-stall timeout can
-                // multiply into up to eight of them. Splitting only helps when
-                // the input was too LARGE, which a timeout does not establish.
-                return false
+            case .providerError(let message):
+                // [T-compact-segment-retry-size-only] Only a real
+                // input-too-large refusal benefits from halving the history.
+                // Any other 400 / protocol / decoding failure will repeat on
+                // every half and just waste 4 upstream calls.
+                return isContextLengthErrorText(message)
             default:
-                // Deliberately still true: `providerError` covers the
-                // context-length rejections that splitting genuinely fixes.
-                return true
+                return false
             }
         }
         let ns = error as NSError
-        if ns.domain == NSURLErrorDomain {
-            // URLError covers offline / DNS / TLS / timeout — all payload-size
-            // independent. `.cancelled` also arrives here when a stream is torn
-            // down mid-flight.
-            return false
-        }
-        return true
+        if ns.domain == NSURLErrorDomain { return false }
+        return isContextLengthErrorText(ns.localizedDescription)
+    }
+
+    private static func isContextLengthErrorText(_ text: String) -> Bool {
+        let lower = text.lowercased()
+        let markers = [
+            "context length", "context window", "context too large",
+            "prompt is too long", "input too long", "token limit",
+            "maximum context", "request too large", "compact input too large",
+            "context_length_exceeded", "too many tokens", "413"
+        ]
+        return markers.contains { lower.contains($0) }
     }
 
     // MARK: - [T-ios-compact-model-fallback] Model fallback for compaction
@@ -1840,36 +1854,41 @@ extension AIChatViewModel {
         let candidates = compactFallbackCandidates(startingAt: primary)
         var lastError: Error?
         for (idx, entry) in candidates.enumerated() {
-            do {
-                if idx > 0 {
-                    logger.info("[Compact] falling back to candidate \(idx + 1)/\(candidates.count): \(entry.model.id)")
-                    // Requirement 5: the status line names the model actually
-                    // doing the work, so a long compact on a fallback model is
-                    // not mistaken for the primary being slow.
-                    statusMsg?.content = "Compacting with \(entry.model.displayName)..."
+            var attempt = 0
+            while true {
+                do {
+                    if idx > 0, attempt == 0 {
+                        logger.info("[Compact] falling back to candidate \(idx + 1)/\(candidates.count): \(entry.model.id)")
+                        // Requirement 5: the status line names the model actually
+                        // doing the work, so a long compact on a fallback model is
+                        // not mistaken for the primary being slow.
+                        statusMsg?.content = "Compacting with \(entry.model.displayName)..."
+                    }
+                    let summary = try await generateCompactSummaryOnce(
+                        conversationText: conversationText, entry: entry, statusMsg: statusMsg)
+                    if idx > 0 {
+                        noteEffectiveEntry(entry.id)
+                        logger.info("[Compact] fallback succeeded on \(entry.model.id) — adopted as effective entry")
+                    }
+                    return summary
+                } catch let error as LLMError where error.isFallbackable || error.isServerCapacityTransient {
+                    // [T-compact-5xx-one-retry] A gateway 502/503/504 is often a
+                    // one-off overload. Retry the same entry once after 2s before
+                    // marking it unusable and walking fallback candidates.
+                    if error.isServerCapacityTransient && attempt == 0 {
+                        attempt += 1
+                        logger.warning("[Compact] candidate \(entry.model.id) hit \(error.causeText) — retrying once in 2s")
+                        statusMsg?.content = "Compacting — upstream busy, retrying..."
+                        try? await Task.sleep(nanoseconds: 2_000_000_000)
+                        try Task.checkCancellation()
+                        continue
+                    }
+                    Self.compactFailedEntryIds.insert(entry.id)
+                    lastError = error
+                    logger.warning("[Compact] candidate \(entry.model.id) failed (fallbackable): \(error.localizedDescription)")
+                    break
                 }
-                let summary = try await generateCompactSummaryOnce(
-                    conversationText: conversationText, entry: entry, statusMsg: statusMsg)
-                if idx > 0 {
-                    // Requirement 2: a fallback that SUCCEEDS becomes the
-                    // session's effective model, exactly as the agent loop does
-                    // — otherwise the next chat turn would go straight back to
-                    // the model we just proved is unusable.
-                    noteEffectiveEntry(entry.id)
-                    logger.info("[Compact] fallback succeeded on \(entry.model.id) — adopted as effective entry")
-                }
-                return summary
-            } catch let error as LLMError where error.isFallbackable || error.isServerCapacityTransient {
-                // Quota / auth / capacity: this model cannot serve the request
-                // at all, so move on rather than retrying or splitting.
-                Self.compactFailedEntryIds.insert(entry.id)
-                lastError = error
-                logger.warning("[Compact] candidate \(entry.model.id) failed (fallbackable): \(error.localizedDescription)")
-                continue
             }
-            // Any other error (size, decode, cancellation, network) belongs to
-            // the caller: splitting or aborting is the right response there, and
-            // walking to another model would not help.
         }
         throw lastError ?? NSError(domain: "Compact", code: -2,
             userInfo: [NSLocalizedDescriptionKey: "All model candidates failed to summarize"])

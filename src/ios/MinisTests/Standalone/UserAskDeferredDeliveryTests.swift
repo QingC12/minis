@@ -162,8 +162,10 @@ print("\n3. Why the alert had to be skipped, and why skipping it is safe")
 check("hazard: Cancel drops a parked prompt that is not the user's own draft",
       compaction.contains("if pendingSendIsFromComposer {\n            inputText = pendingSendText ?? \"\"")
       && compaction.contains("pendingSendText = nil"))
-check("safety: the in-loop guard compacts on its own when near capacity (no autoCompactEnabled check)",
-      loop.contains("var inLoopVerdict = checkContextBeforeSend(site: \"in-loop\")")
+check("safety: the in-loop guard honours the global auto-compact switch via contextPolicyAllowsAutoCompact()",
+      loop.contains("let inLoopCompactAvailable = contextPolicyAllowsAutoCompact()")
+      && compaction.contains("guard AutoCompactSettings.enabled else { return false }")
+      && loop.contains("var inLoopVerdict = checkContextBeforeSend(site: \"in-loop\")")
       && loop.contains("switch inLoopVerdict {")
       && loop.contains("case .needsCompact:\n                let compactAnchorId"))
 

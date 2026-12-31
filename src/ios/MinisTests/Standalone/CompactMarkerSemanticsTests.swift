@@ -229,16 +229,19 @@ enum LLMError: Error { case cancelled, networkError, rateLimited, invalidAPIKey,
 func isSegmentRetryableError(_ error: Error) -> Bool {
     if error is CancellationError { return false }
     if let llm = error as? LLMError {
-        switch llm {
-        case .cancelled, .networkError: return false
-        case .rateLimited, .invalidAPIKey: return false
-        case .transientError: return false
-        default: return true
+        if case .providerError(let message) = llm {
+            let lower = message.lowercased()
+            return ["context length", "context window", "context too large",
+                    "prompt is too long", "input too long", "token limit",
+                    "maximum context", "request too large", "compact input too large",
+                    "context_length_exceeded", "too many tokens", "413"].contains { lower.contains($0) }
         }
+        return false
     }
     let ns = error as NSError
     if ns.domain == NSURLErrorDomain { return false }
-    return true
+    return ns.localizedDescription.lowercased().contains("context length")
+        || ns.localizedDescription.lowercased().contains("token limit")
 }
 
 // MARK: - Fixtures
@@ -356,9 +359,9 @@ do {
 
 print("▶️  5. segmented retry fires on any non-network error (249d41c45)")
 do {
-    check("provider rejection (context too long, any wording) → retry in segments", isSegmentRetryableError(LLMError.providerError("Error")))
-    check("unclassified LLMError → retry", isSegmentRetryableError(LLMError.contextTooLong))
-    check("unknown NSError → retry", isSegmentRetryableError(NSError(domain: "x", code: 1)))
+    check("context-window refusal → retry in segments", isSegmentRetryableError(LLMError.providerError("context_length_exceeded: exceeds the context window")))
+    check("generic provider rejection → no split", !isSegmentRetryableError(LLMError.providerError("Error")))
+    check("unknown NSError → no split", !isSegmentRetryableError(NSError(domain: "x", code: 1)))
     check("network → no", !isSegmentRetryableError(LLMError.networkError))
     check("cancelled → no", !isSegmentRetryableError(LLMError.cancelled))
     check("Swift CancellationError → no", !isSegmentRetryableError(CancellationError()))

@@ -2769,7 +2769,10 @@ final class OpenAIProvider: LLMProvider {
         // Transient server errors: retry same model, do not trigger group fallback.
         let transientStatusCodes: Set<Int> = [500, 502, 503, 504, 529]
         if transientStatusCodes.contains(statusCode) {
-            return .transientError(message: "HTTP \(statusCode): \(body.prefix(200))", statusCode: statusCode)
+            return .transientError(
+                message: LLMError.sanitizeHTTPDetail(statusCode: statusCode, body: body),
+                statusCode: statusCode
+            )
         }
 
         // Try to extract error message from JSON body

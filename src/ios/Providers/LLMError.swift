@@ -31,7 +31,14 @@ enum LLMError: LocalizedError {
             return "Network error: \(error.localizedDescription)"
         case .providerError(let message):
             return "Provider error: \(message)"
-        case .transientError(let message, _):
+        case .transientError(let message, let status):
+            // [T-compact-clean-http-error] Catch HTML error pages from any
+            // provider/relay, not just the OpenAI mapping site.
+            let lower = message.lowercased()
+            if lower.contains("<!doctype") || lower.contains("<html") || lower.contains("<!--[if") {
+                let clean = Self.sanitizeHTTPDetail(statusCode: status ?? 502, body: message)
+                return "Service temporarily unavailable: \(clean)"
+            }
             return "Service temporarily unavailable: \(message)"
         case .decodingError(let error):
             return "Decoding error: \(error.localizedDescription)"
@@ -42,6 +49,28 @@ enum LLMError: LocalizedError {
         case .unknown(let error):
             return "Unknown error: \(error?.localizedDescription ?? "no details")"
         }
+    }
+
+    /// [T-compact-clean-http-error] Upstream gateways (Cloudflare / nginx /
+    /// relays) answer 502/503 with an HTML error page. Showing the raw body
+    /// floods the chat with `<!DOCTYPE html><!--[if IE 7]>...` lines and hides
+    /// the actual status. Keep the HTTP status + localized reason, and only
+    /// include a short plain-text body when one is actually present.
+    static func sanitizeHTTPDetail(statusCode: Int, body: String) -> String {
+        let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lower = trimmed.lowercased()
+        let reason = HTTPURLResponse.localizedString(forStatusCode: statusCode)
+        if lower.contains("<!doctype") || lower.contains("<html") || lower.contains("<body")
+            || lower.contains("<!--[if") {
+            return "HTTP \(statusCode) (\(reason))"
+        }
+        let plain = trimmed
+            .replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
+            .components(separatedBy: .whitespacesAndNewlines)
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        let snippet = String(plain.prefix(160))
+        return snippet.isEmpty ? "HTTP \(statusCode) (\(reason))" : "HTTP \(statusCode): \(snippet)"
     }
 
     var isNetworkError: Bool {

@@ -1362,14 +1362,17 @@ extension ConfigRegistry {
             userDefaultsKey: StopConfirmPolicy.settingsKey,
             defaultValue: StopConfirmPolicy.defaultValue
         ))
-        // [FIX-261106-06] Settings → Appearance → Context → Auto-Compact; same
-        // key the "Compact & Enable Auto-Compact" button writes.
+        // [T-global-auto-compact] Settings → Appearance → Context → Auto-Compact.
+        // Shares AutoCompactSettings.enabled with the UI switch and the
+        // "Compact & Enable Auto-Compact" button, so minis-config and the
+        // Settings toggle stay in sync and apply to all providers (including
+        // ones added later).
         r.register(AppStorageBoolField(
             path: "chat.autoCompact",
             displayName: "Auto-Compact",
-            description: "When a chat nears its model's context limit, compact older messages into a summary and send without asking. false (default) = ask first (\"Context Near Capacity\" dialog); true = compact automatically, in every chat. The dialog's \"Compact & Enable Auto-Compact\" button sets it to true.",
-            userDefaultsKey: AIChatViewModel.autoCompactKey,
-            defaultValue: false
+            description: "Global automatic context compaction for every provider and model, including ones added later. true (default) = compact silently when the token or round limit is reached; false = stop with a context-full notice so you can compact manually. Token and round limits are set in Settings → Appearance → Context.",
+            userDefaultsKey: AutoCompactSettings.enabledKey,
+            defaultValue: AutoCompactSettings.defaultEnabled
         ))
         // [T-minis-config-coverage] Settings → Appearance → Thinking; same key
         // the thinking block's long-press menu writes (ThinkingAutoExpand.key).
