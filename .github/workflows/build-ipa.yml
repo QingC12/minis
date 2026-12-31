@@ -286,6 +286,8 @@ jobs:
             deps/include
             deps/resources
           key: deps-${{ runner.os }}-${{ hashFiles('deps/build_lame.sh','deps/build_ffmpeg.sh','deps/build_ish.sh','deps/build_rclone_ios.sh','deps/rclone-mobile/go.mod') }}
+          restore-keys: |
+            deps-${{ runner.os }}-
 
       - name: Install libarchive (deps cache miss only)
         run: |
