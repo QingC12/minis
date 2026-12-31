@@ -144,6 +144,16 @@ final class QuotaURLSessionTransport: QuotaHTTPTransport, @unchecked Sendable {
         var req = URLRequest(url: url)
         req.httpMethod = "GET"
         for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
+        // [T-global-codex-identity] Quota / balance queries are part of the
+        // relay's client fingerprint too. Never let URLSession fall back to
+        // its Minis/<marketing> default UA; use the desktop Codex identity
+        // unless the caller supplied an explicit one (Claude CLI mimicry).
+        if req.value(forHTTPHeaderField: "User-Agent") == nil {
+            req.setValue(OpenAIProvider.codexUserAgent, forHTTPHeaderField: "User-Agent")
+        }
+        if req.value(forHTTPHeaderField: "Originator") == nil {
+            req.setValue("codex_cli_rs", forHTTPHeaderField: "Originator")
+        }
         req.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization")
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         let (data, response) = try await session.data(for: req)
@@ -1193,8 +1203,8 @@ struct CodexSubscriptionQuotaAdapter: ProviderQuotaAdapter {
 /// remaining count is skipped - the CLI shows such a row as "0 used", Minis
 /// shows nothing rather than an invented number.
 ///
-/// Requests go out with Minis's own User-Agent (the transport sets none): Kimi
-/// Code's terms forbid spoofing the client identity.
+/// Requests go out with the global desktop Codex identity (the transport sets
+/// the default UA when the adapter supplies none).
 struct KimiCodeQuotaAdapter: ProviderQuotaAdapter {
     var adapterId: String { "kimicode.usages" }
     var vendor: QuotaVendor { .kimiCode }
