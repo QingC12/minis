@@ -229,7 +229,7 @@ for mode in [CodexProtocolKernel.ParityMode.full, .compat] {
           fcoOut.contains("file://workspace/a.png"),
           fcoObj["exit_code"] is Int,
           fcoObj["wall_time_seconds"] != nil else {
-        fail("function_call_output must be output_schema JSON in mode \(mode.rawValue): \(fco["output"] ?? "")")
+        fail("function_call_output must be output_schema JSON in mode \(mode.rawValue)")
     }
 }
 print("Codex route-B official tools + output_schema OK: full + compat")
