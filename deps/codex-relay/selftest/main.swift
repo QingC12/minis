@@ -222,10 +222,14 @@ for mode in [CodexProtocolKernel.ParityMode.full, .compat] {
     }
     guard let fco = outItems.first(where: { ($0["type"] as? String) == "function_call_output" }),
           let fcoStr = fco["output"] as? String,
-          fcoStr.contains("/workspace/workspace/a.txt"),
-          fcoStr.contains("file://workspace/a.png"),
-          fcoStr.contains("exit_code"), fcoStr.contains("wall_time_seconds") else {
-        fail("function_call_output must be output_schema JSON in mode \(mode.rawValue)")
+          let fcoData = fcoStr.data(using: .utf8),
+          let fcoObj = try? JSONSerialization.jsonObject(with: fcoData) as? [String: Any],
+          let fcoOut = fcoObj["output"] as? String,
+          fcoOut.contains("/workspace/workspace/a.txt"),
+          fcoOut.contains("file://workspace/a.png"),
+          fcoObj["exit_code"] is Int,
+          fcoObj["wall_time_seconds"] != nil else {
+        fail("function_call_output must be output_schema JSON in mode \(mode.rawValue): \(fco["output"] ?? "")")
     }
 }
 print("Codex route-B official tools + output_schema OK: full + compat")
