@@ -416,7 +416,8 @@ private enum CodexRelaySessionGeneration {
         historyCount: Int,
         prefixSignature: String
     ) -> Int {
-        let key = (providerInstanceId ?? "default") + "|" + baseKey + "|" + mode
+        let provider = providerInstanceId ?? "default"
+        let key = "\(provider)|\(baseKey)|\(mode)"
         lock.lock()
         defer { lock.unlock() }
         if let prev = last[key],
@@ -488,7 +489,8 @@ enum CodexRelayIdentity {
         generation: Int = 0
     ) -> Ids {
         let base = baseKey(promptCacheKey: promptCacheKey, input: input)
-        let seed = base + "|p" + (providerInstanceId ?? "default") + "|m" + String(mode) + "|g" + String(generation)
+        let provider = providerInstanceId ?? "default"
+        let seed = "\(base)|p\(provider)|m\(mode)|g\(generation)"
         return Ids(
             accountId: accountId(providerInstanceId: providerInstanceId),
             installationId: installationId(),
