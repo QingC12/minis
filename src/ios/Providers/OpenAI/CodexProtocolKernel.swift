@@ -67,6 +67,24 @@ enum CodexProtocolKernel {
         return kept.joined(separator: "\n")
     }
 
+    /// Conservative fixed prompt/tool overhead on the wire for a Codex relay
+    /// request. `AIChatViewModel` uses this instead of the Minis-native
+    /// `estimateFixedTokens` when serving through `CodexRelayKernel`, because
+    /// the wire body carries the 0.180.0 base instructions + 5 ToolSpecs +
+    /// sanitized workspace rules rather than the Minis prompt/tools.
+    static func estimatedFixedOverheadTokens(minisInstructions: String?) -> Int {
+        let codexBase = CodexCLIProtocolAssets.defaultInstructions
+        let minisText = compactMinisInstructions(CodexTextSanitizer.outboundText(minisInstructions ?? ""))
+        let proseContract = "\n\n# Tool title contract\n"
+            + "Every exec_command / shell command MUST begin with a first line "
+            + "`\(toolTitleMarker)<5-10 word concise summary in the user's language>` "
+            + "followed by the real command on the next line. Keep user-facing prose in the user's language."
+        let tools = CodexCLIProtocolAssets.toolsJSON
+        let chars = codexBase.count + minisText.count + proseContract.count
+            + executionEfficiencyContract.count + tools.count + 600
+        return max(1024, chars / 4 + 256)
+    }
+
     static func extractToolTitle(fromCommand command: String) -> String? {
         guard let firstLine = command.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false).first else {
             return nil

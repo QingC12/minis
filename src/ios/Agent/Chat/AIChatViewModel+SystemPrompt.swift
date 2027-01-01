@@ -28,8 +28,19 @@ extension AIChatViewModel {
     /// fragments included) before its first request.
     func ensureContextFixedTokens() {
         guard contextFixedTokens == 0 else { return }
-        contextFixedTokens = ContextSizeMeter.estimateFixedTokens(systemPrompt: baseSystemPrompt,
-                                                                  tools: makeAgentTools())
+        var fixed = ContextSizeMeter.estimateFixedTokens(systemPrompt: baseSystemPrompt,
+                                                         tools: makeAgentTools())
+        // [T-ctx-codex-overhead] Before the agent loop exists, the send-time
+        // check must already know that a Codex relay request carries the
+        // 0.180.0 instructions + 5 ToolSpecs, not the Minis native prompt.
+        if let entry = resolveCurrentEntry(),
+           let instance = ProviderConfigStore.shared.instance(for: entry.providerInstanceId),
+           instance.customBaseURL != nil,
+           (instance.customUserAgent ?? "").hasPrefix("codex_cli_rs/") {
+            fixed = max(fixed, CodexProtocolKernel.estimatedFixedOverheadTokens(
+                minisInstructions: baseSystemPrompt))
+        }
+        contextFixedTokens = fixed
     }
 
     var baseSystemPrompt: String {

@@ -822,6 +822,17 @@ extension AIChatViewModel {
             // can change mid-loop, e.g. the helper wrap-up path) so the guards
             // below and the calibration pair see the real fixed share.
             contextFixedTokens = ContextSizeMeter.estimateFixedTokens(systemPrompt: userSystemPrompt, tools: tools)
+            // [T-ctx-codex-overhead] On the Codex relay path the wire request
+            // carries the 0.180.0 base instructions + 5 ToolSpecs + tool-title
+            // contract, not the Minis native prompt/tools. Measure that real
+            // fixed share so the capacity guard never under-counts it.
+            if let oaiProvider = provider as? OpenAIProvider,
+               CodexRelayKernel.isEligible(provider: oaiProvider, isResponsesAPI: true) {
+                contextFixedTokens = max(
+                    contextFixedTokens,
+                    CodexProtocolKernel.estimatedFixedOverheadTokens(minisInstructions: userSystemPrompt)
+                )
+            }
             // [T-ctx-count-reasoning] Ask the provider that will send this
             // request whether past reasoning rides along; refreshed every
             // iteration because a group fallback can swap the provider.
@@ -1770,6 +1781,10 @@ extension AIChatViewModel {
                 // The model that actually served it: a group fallback may have
                 // switched entries during this call.
                 let servedModelId = ProviderConfigStore.shared.entry(for: activeEntryId ?? "")?.model.id ?? activeModel.id
+                // [T-ctx-server-truth] Remember the exact server count for this
+                // model so the next capacity check can never under-read the
+                // prompt/tool overhead that the relay actually charged.
+                lastReportedContextTokensByModel[servedModelId] = turnUsage.latestContextTokens
                 if calibrateContextSize(reportedTokens: turnUsage.latestContextTokens, servedModelId: servedModelId) {
                     turnUsage.estimatedRequestTokens = lastDispatchEstimate
                     turnUsage.estimatedFixedTokens = contextFixedTokens

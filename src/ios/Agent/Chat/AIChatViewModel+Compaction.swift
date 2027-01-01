@@ -46,7 +46,12 @@ extension AIChatViewModel {
 
         let tokenLine = autoCompactTokenLine()
         let turnLine = autoCompactTurnLine()
-        let policy = ContextPolicy(contextWindow: contextWindow, isUserCap: resolved.isUserCap, compactLine: tokenLine)
+        let lineSource = resolveCurrentEntry()?.overrides.autoCompactTokenLine != nil ? "model" : (AutoCompactSettings.tokenLine > 0 ? "global" : "policy")
+        // [T-ctx-guard-margin] Leave a 10% headroom below an explicit token
+        // line (per-model or global) so the request that triggers compaction
+        // never arrives at the relay already at its ceiling.
+        let guardLine = tokenLine.map { max(1, Int(Double($0) * 0.90)) }
+        let policy = ContextPolicy(contextWindow: contextWindow, isUserCap: resolved.isUserCap, compactLine: guardLine)
         // [T-ctx-measure-outbound] Judge the request that is about to go out.
         //
         // This used to be `max(estimateContextTokens(), lastReportedContextTokens())`.
@@ -64,7 +69,12 @@ extension AIChatViewModel {
         ensureContextFixedTokens()
         SendPerf.detail("check.ensureFixedTokens", since: perfFixed, "fixed=\(contextFixedTokens)")
         let m = contextMeasurement()
-        let measured = m.measured
+        // [T-ctx-server-truth] The relay's own `usage.latestContextTokens` is
+        // ground truth for the size it charged. Never decide compaction from a
+        // lower local estimate than the server just reported for this model.
+        let serverReported = lastReportedContextTokensByModel[entry.model.id] ?? 0
+        let observed = max(m.measured, Int(Double(serverReported) * 1.05))
+        let measured = observed
         let result = policy.check(estimatedTokens: measured, contextWindow: contextWindow)
         // [T-ctx-turn-budget] Turn-count cap, independent of tokens: relays
         // that allow only N agent-loop turns per conversation refuse the
@@ -79,14 +89,16 @@ extension AIChatViewModel {
         // prompt so the user can compact manually or start a new session.
         if !AutoCompactSettings.enabled {
             if verdict == .needsCompact { verdict = .exhausted }
-        } else if result == .ok,
+        } else if turnLine > 0,
                   ContextPolicy.turnBudgetExceeded(agentLoopTurns: m.agentLoopTurns, line: turnLine) {
+            // [T-ctx-turn-independent] Token and turn limits are independent:
+            // a token-cap result must not short-circuit the round budget.
             verdict = .needsCompact
             logger.info("[TurnBudget] site=\(site) agentLoopTurns=\(m.agentLoopTurns) messages=\(m.messageCount) line=\(turnLine) → needsCompact")
         }
         // [CtxMeter] decide — every capacity decision with its inputs, so a
         // field log can replay why a turn compacted, stopped or was sent.
-        logger.info("[CtxMeter] decide site=\(site) model=\(entry.model.id) history=\(m.history) fixed=\(m.fixed) ratio=\(String(format: "%.3f", m.ratio))(\(m.source)) echo=\(self.contextEchoesReasoning) measured=\(measured) threshold=\(policy.compactThreshold) tokenLine=\(tokenLine.map(String.init) ?? "auto") window=\(contextWindow) userCap=\(resolved.isUserCap) agentLoopTurns=\(m.agentLoopTurns)/\(turnLine) messages=\(m.messageCount) → \(String(describing: verdict))")
+        logger.info("[CtxMeter] decide site=\(site) model=\(entry.model.id) history=\(m.history) fixed=\(m.fixed) ratio=\(String(format: "%.3f", m.ratio))(\(m.source)) echo=\(self.contextEchoesReasoning) measured=\(measured) estimated=\(m.measured) serverReported=\(serverReported) threshold=\(policy.compactThreshold) tokenLine=\(tokenLine.map(String.init) ?? "auto")(\(lineSource)) window=\(contextWindow) userCap=\(resolved.isUserCap) agentLoopTurns=\(m.agentLoopTurns)/\(turnLine) messages=\(m.messageCount) → \(String(describing: verdict))")
         let markerInfo: String
         if let m = cachedLatestMarker {
             let ageSec = Int(Date().timeIntervalSince(m.createdAt))
@@ -1465,6 +1477,10 @@ extension AIChatViewModel {
 
         // Phase B: update cache so effectiveAgentHistory() starts using the new summary immediately.
         self.cachedLatestMarker = marker
+        // [T-ctx-server-truth] The old server count described the pre-summary
+        // request; keeping it would hold the next check above the line even
+        // though the history just shrank.
+        self.lastReportedContextTokensByModel.removeAll()
 
         // Phase B: do NOT mutate agentHistory. It stays full; summary is synthesized
         // at inference time via effectiveAgentHistory().

@@ -815,6 +815,12 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
     /// prefix stays stable across turns (see trimWarmUpToFit).
     var warmUpDropByMarker: [String: Int] = [:]
     var contextFixedTokens = 0
+    /// [T-ctx-server-truth] Last server-reported `usage.latestContextTokens`
+    /// per model since the most recent compaction. The compaction decision
+    /// takes the max of the calibrated outbound estimate and this ground truth
+    /// (with a 5% headroom), so a Codex relay's real prompt overhead can never
+    /// be undercounted by a local estimator. Cleared on compaction.
+    var lastReportedContextTokensByModel: [String: Int] = [:]
     /// [T-ctx-count-reasoning] Whether the provider serving this session sends
     /// past `reasoningContent` back (AgentProvider.echoesReasoningContent). Set
     /// by the agent loop from the live provider; the send-time check, which

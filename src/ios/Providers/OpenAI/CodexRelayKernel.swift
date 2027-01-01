@@ -81,10 +81,30 @@ enum CodexRelayKernel {
             throw CodexRelayError("CodexRelayKernel: request body is not a JSON object")
         }
 
-        let ids = CodexRelayIdentity.ids(
+        // [T-codex-session-monotonic] Keep the user's Minis conversation intact
+        // while presenting every relay with a strictly monotonic Codex session:
+        // the relay session UUID rotates only when the outbound history or
+        // prefix actually rewrites (provider switch, compaction, frozen trim,
+        // offload, instructions/tools change). Within one generation, input
+        // items only append, so the relay's prefix cache stays warm and it
+        // never sees a "history regression / sliding-window prefix rewrite".
+        let baseKey = CodexRelayIdentity.baseKey(
             promptCacheKey: body["prompt_cache_key"] as? String,
+            input: body["input"]
+        )
+        let generation = CodexRelaySessionGeneration.next(
+            providerInstanceId: providerInstanceId,
+            baseKey: baseKey,
+            mode: mode.rawValue,
+            historyCount: (body["input"] as? [Any])?.count ?? 0,
+            prefixSignature: CodexRelayIdentity.prefixSignature(body: body)
+        )
+        let ids = CodexRelayIdentity.ids(
+            promptCacheKey: baseKey,
             input: body["input"],
-            providerInstanceId: providerInstanceId
+            providerInstanceId: providerInstanceId,
+            mode: mode.rawValue,
+            generation: generation
         )
 
         // 1. Codex CLI 0.180.0 identity headers. Authorization / User-Agent /
@@ -373,6 +393,47 @@ final class RelayHandleBox: @unchecked Sendable {
     }
 }
 
+/// Tracks the monotonic generation of each relay session. A generation starts
+/// at 0 and increments only when the same Minis conversation sends a shortened
+/// history or a rewritten prefix. Session UUIDs are derived from
+/// `(provider, baseKey, mode, generation)`, so within a generation the relay
+/// sees pure append-only history and keeps its prefix cache; when history is
+/// rewritten the relay sees a fresh session instead of a regression.
+private enum CodexRelaySessionGeneration {
+    struct State {
+        let generation: Int
+        let historyCount: Int
+        let prefixSignature: String
+    }
+
+    private static let lock = NSLock()
+    private static var last: [String: State] = [:]
+
+    static func next(
+        providerInstanceId: String?,
+        baseKey: String,
+        mode: Int,
+        historyCount: Int,
+        prefixSignature: String
+    ) -> Int {
+        let key = (providerInstanceId ?? "default") + "|" + baseKey + "|" + mode
+        lock.lock()
+        defer { lock.unlock() }
+        if let prev = last[key],
+           historyCount >= prev.historyCount,
+           prefixSignature == prev.prefixSignature {
+            return prev.generation
+        }
+        let generation = (last[key]?.generation ?? -1) + 1
+        last[key] = State(
+            generation: generation,
+            historyCount: historyCount,
+            prefixSignature: prefixSignature
+        )
+        return generation
+    }
+}
+
 /// Stable Codex-style UUIDs derived from conversation state.
 ///
 /// codex-rs uses UUID values for session-id, thread-id, window-id and
@@ -390,19 +451,44 @@ enum CodexRelayIdentity {
         let turnId: String
     }
 
-    static func ids(promptCacheKey: String?, input: Any?, providerInstanceId: String?) -> Ids {
-        let seed: String
+    static func baseKey(promptCacheKey: String?, input: Any?) -> String {
         if let cacheKey = promptCacheKey?.trimmingCharacters(in: .whitespacesAndNewlines),
            !cacheKey.isEmpty {
-            seed = cacheKey
-        } else {
-            let data = (input.flatMap { value in
-                guard JSONSerialization.isValidJSONObject(value) else { return nil }
-                return try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys])
-            }) ?? Data("empty".utf8)
-            let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-            seed = "input-" + digest
+            return cacheKey
         }
+        let data = (input.flatMap { value in
+            guard JSONSerialization.isValidJSONObject(value) else { return nil }
+            return try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys])
+        }) ?? Data("empty".utf8)
+        let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        return "input-" + digest
+    }
+
+    /// Fingerprint of the part of the request that must stay byte-stable for
+    /// the relay's prefix cache: instructions, tool declarations and the first
+    /// input item. Any change here means the prefix was rewritten.
+    static func prefixSignature(body: [String: Any]) -> String {
+        let firstInput: Any = (body["input"] as? [Any])?.first ?? NSNull()
+        let seed: [String: Any] = [
+            "instructions": body["instructions"] ?? NSNull(),
+            "tools": body["tools"] ?? NSNull(),
+            "first_input": firstInput,
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: seed, options: [.sortedKeys]) else {
+            return "unserializable"
+        }
+        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func ids(
+        promptCacheKey: String?,
+        input: Any?,
+        providerInstanceId: String?,
+        mode: Int = 0,
+        generation: Int = 0
+    ) -> Ids {
+        let base = baseKey(promptCacheKey: promptCacheKey, input: input)
+        let seed = base + "|p" + (providerInstanceId ?? "default") + "|m" + String(mode) + "|g" + String(generation)
         return Ids(
             accountId: accountId(providerInstanceId: providerInstanceId),
             installationId: installationId(),
