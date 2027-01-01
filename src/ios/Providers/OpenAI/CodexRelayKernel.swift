@@ -81,18 +81,20 @@ enum CodexRelayKernel {
             throw CodexRelayError("CodexRelayKernel: request body is not a JSON object")
         }
 
-        // [T-codex-session-monotonic] Keep the user's Minis conversation intact
-        // while presenting every relay with a strictly monotonic Codex session:
-        // the relay session UUID rotates only when the outbound history or
-        // prefix actually rewrites (provider switch, compaction, frozen trim,
-        // offload, instructions/tools change). Within one generation, input
-        // items only append, so the relay's prefix cache stays warm and it
-        // never sees a "history regression / sliding-window prefix rewrite".
+        // [T-codex-session-monotonic-v2] Keep the user's Minis conversation
+        // intact while presenting every relay with a strictly monotonic Codex
+        // session. Each generation owns a PERSISTED RANDOM UUID (never
+        // deterministically re-derived, so an app restart cannot resurrect an
+        // old session ID that the relay still remembers). The UUID rotates
+        // whenever the outbound history shortens or any request-level prefix
+        // field changes (model, reasoning, tools, instructions, service tier,
+        // first input item, provider, parity mode). Within one generation
+        // input items only append, so the relay's prefix cache stays warm.
         let baseKey = CodexRelayIdentity.baseKey(
             promptCacheKey: body["prompt_cache_key"] as? String,
             input: body["input"]
         )
-        let generation = CodexRelaySessionGeneration.next(
+        let session = CodexRelaySessionGeneration.next(
             providerInstanceId: providerInstanceId,
             baseKey: baseKey,
             mode: mode.rawValue,
@@ -100,12 +102,13 @@ enum CodexRelayKernel {
             prefixSignature: CodexRelayIdentity.prefixSignature(body: body)
         )
         let ids = CodexRelayIdentity.ids(
-            promptCacheKey: baseKey,
-            input: body["input"],
             providerInstanceId: providerInstanceId,
-            mode: mode.rawValue,
-            generation: generation
+            sessionUUID: session.sessionUUID
         )
+        NSLog("[CodexRelay] session=%@ gen=%d history=%d mode=%d provider=%@",
+              session.sessionUUID, session.generation,
+              (body["input"] as? [Any])?.count ?? 0, mode.rawValue,
+              providerInstanceId ?? "default")
 
         // 1. Codex CLI 0.180.0 identity headers. Authorization / User-Agent /
         //    Accept / Content-Type keep the values already built by OpenAIProvider.
@@ -393,21 +396,35 @@ final class RelayHandleBox: @unchecked Sendable {
     }
 }
 
-/// Tracks the monotonic generation of each relay session. A generation starts
-/// at 0 and increments only when the same Minis conversation sends a shortened
-/// history or a rewritten prefix. Session UUIDs are derived from
-/// `(provider, baseKey, mode, generation)`, so within a generation the relay
-/// sees pure append-only history and keeps its prefix cache; when history is
-/// rewritten the relay sees a fresh session instead of a regression.
+/// Persists one relay session generation per `(provider, baseKey, mode)`.
+/// Each generation owns a RANDOM UUID that is never deterministically
+/// re-derived, so an app restart can never resurrect an old session ID whose
+/// history the relay still remembers. A generation rotates only when the
+/// outbound history shortens or any request-level prefix field changes.
 private enum CodexRelaySessionGeneration {
-    struct State {
+    struct State: Codable {
         let generation: Int
         let historyCount: Int
         let prefixSignature: String
+        let sessionUUID: String
     }
 
     private static let lock = NSLock()
-    private static var last: [String: State] = [:]
+    private static let defaultsKey = "codexRelay.sessionGenerations.v2"
+    private static var cache: [String: State] = load()
+
+    private static func load() -> [String: State] {
+        guard let data = UserDefaults.standard.data(forKey: defaultsKey),
+              let dict = try? JSONDecoder().decode([String: State].self, from: data) else {
+            return [:]
+        }
+        return dict
+    }
+
+    private static func persist() {
+        guard let data = try? JSONEncoder().encode(cache) else { return }
+        UserDefaults.standard.set(data, forKey: defaultsKey)
+    }
 
     static func next(
         providerInstanceId: String?,
@@ -415,33 +432,36 @@ private enum CodexRelaySessionGeneration {
         mode: Int,
         historyCount: Int,
         prefixSignature: String
-    ) -> Int {
+    ) -> State {
         let provider = providerInstanceId ?? "default"
         let key = "\(provider)|\(baseKey)|\(mode)"
         lock.lock()
         defer { lock.unlock() }
-        if let prev = last[key],
+        if let prev = cache[key],
            historyCount >= prev.historyCount,
            prefixSignature == prev.prefixSignature {
-            return prev.generation
+            return prev
         }
-        let generation = (last[key]?.generation ?? -1) + 1
-        last[key] = State(
-            generation: generation,
+        let next = State(
+            generation: (cache[key]?.generation ?? -1) + 1,
             historyCount: historyCount,
-            prefixSignature: prefixSignature
+            prefixSignature: prefixSignature,
+            sessionUUID: UUID().uuidString.lowercased()
         )
-        return generation
+        cache[key] = next
+        persist()
+        return next
     }
 }
 
-/// Stable Codex-style UUIDs derived from conversation state.
+/// Codex-style UUIDs for one relay session generation.
 ///
-/// codex-rs uses UUID values for session-id, thread-id, window-id and
-/// prompt_cache_key. Minis' own prompt cache key is `"minis-<32 hex>"`, so we
-/// deterministically map it into UUID space (same conversation -> same UUIDs,
-/// no `"minis-"` string on the wire). `threadId` and `sessionId` are distinct
-/// values as they are in codex-rs.
+/// `sessionId` is the persisted random UUID of the current generation (also
+/// written into `session-id`, `Session_id`, `Conversation_id`,
+/// `client_metadata.session_id` and `prompt_cache_key`). `threadId`,
+/// `windowId` and `turnId` are derived from it so they stay distinct and
+/// stable within the generation, matching codex-rs while never leaking a
+/// Minis marker on the wire.
 enum CodexRelayIdentity {
     struct Ids {
         let accountId: String
@@ -465,14 +485,18 @@ enum CodexRelayIdentity {
         return "input-" + digest
     }
 
-    /// Fingerprint of the part of the request that must stay byte-stable for
-    /// the relay's prefix cache: instructions, tool declarations and the first
-    /// input item. Any change here means the prefix was rewritten.
+    /// Fingerprint of every request-level field that must stay byte-stable for
+    /// the relay's prefix cache: all body configuration (model, reasoning,
+    /// tools, instructions, service_tier, include, text, ...) plus the first
+    /// input item. Appending input items does not change this signature; any
+    /// rewrite of the model or other prefix fields rotates the session.
     static func prefixSignature(body: [String: Any]) -> String {
+        var config = body
+        config.removeValue(forKey: "input")
+        config.removeValue(forKey: "prompt_cache_key")
         let firstInput: Any = (body["input"] as? [Any])?.first ?? NSNull()
         let seed: [String: Any] = [
-            "instructions": body["instructions"] ?? NSNull(),
-            "tools": body["tools"] ?? NSNull(),
+            "config": config,
             "first_input": firstInput,
         ]
         guard let data = try? JSONSerialization.data(withJSONObject: seed, options: [.sortedKeys]) else {
@@ -482,22 +506,16 @@ enum CodexRelayIdentity {
     }
 
     static func ids(
-        promptCacheKey: String?,
-        input: Any?,
         providerInstanceId: String?,
-        mode: Int = 0,
-        generation: Int = 0
+        sessionUUID: String
     ) -> Ids {
-        let base = baseKey(promptCacheKey: promptCacheKey, input: input)
-        let provider = providerInstanceId ?? "default"
-        let seed = "\(base)|p\(provider)|m\(mode)|g\(generation)"
         return Ids(
             accountId: accountId(providerInstanceId: providerInstanceId),
             installationId: installationId(),
-            sessionId: derivedUUID(from: "session:" + seed),
-            threadId: derivedUUID(from: "thread:" + seed),
-            windowId: derivedUUID(from: "window:" + seed),
-            turnId: derivedUUID(from: "turn:" + seed)
+            sessionId: sessionUUID,
+            threadId: derivedUUID(from: "thread:" + sessionUUID),
+            windowId: derivedUUID(from: "window:" + sessionUUID),
+            turnId: derivedUUID(from: "turn:" + sessionUUID)
         )
     }
 
